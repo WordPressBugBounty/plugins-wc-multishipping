@@ -4,6 +4,7 @@
 namespace WCMultiShipping\inc\admin\classes\chronopost;
 
 use WCMultiShipping\inc\admin\classes\abstract_classes\abstract_order;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 class chronopost_order extends abstract_order {
 
@@ -40,6 +41,7 @@ class chronopost_order extends abstract_order {
 		'chronopost_ambient_relais_13' => 'Chronopost 13 Ambient Relais',
 		'chronopost_relais_fresh_13' => 'Chronopost Relais Fresh 13',
 		'chronopost_classic' => 'Chronopost Classic',
+		'chronopost_classic_fresh' => 'Chronopost Classic Fresh',
 		'chronopost_express' => 'Chronopost Express',
 		'chronopost_precise' => 'Chronopost Precise',
 		'chronopost_relais' => 'Chronopost Relais',
@@ -62,6 +64,42 @@ class chronopost_order extends abstract_order {
 
 	public static function get_integration_helper() {
 		return new chronopost_helper();
+	}
+
+	public function add_orders_to_update() {
+		global $wpdb;
+
+		$is_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
+		$table = $is_hpos ? "{$wpdb->prefix}wc_orders" : "{$wpdb->prefix}posts";
+		$id_column = $is_hpos ? 'id' : 'ID';
+		$date_column = $is_hpos ? 'date_created_gmt' : 'post_date';
+		$status_column = $is_hpos ? 'status' : 'post_status';
+		$meta_table = $is_hpos ? "{$wpdb->prefix}wc_orders_meta" : "{$wpdb->prefix}postmeta";
+		$meta_id = $is_hpos ? 'order_id' : 'post_id';
+		$non_empty_outward_parcels_pattern = 's:20:"_wms_outward_parcels";a:[0-9]+:\\{[^{}]*s:12:"_wms_parcels";a:[1-9][0-9]*:\\{';
+		$original_where = $this->where;
+
+		try {
+			$this->where[] = $wpdb->prepare( "{$table}.{$date_column} > %s", date( 'Y-m-d', strtotime( static::UPDATE_STATUS_PERIOD ) ) );
+			$this->where[] = "{$table}.{$status_column} NOT IN ('wc-completed', 'wc-cancelled', 'wc-refunded', 'wc-failed', 'wc-checkout-draft', 'wc-pending', 'trash', 'auto-draft')";
+			$this->where[] = $wpdb->prepare(
+				"EXISTS (SELECT 1 FROM {$meta_table} AS tracking_shipment WHERE tracking_shipment.{$meta_id} = {$table}.{$id_column} AND tracking_shipment.meta_key = %s AND tracking_shipment.meta_value REGEXP %s)",
+				'_wms_chronopost_shipment_data',
+				$non_empty_outward_parcels_pattern
+			);
+			if ( 'jwt' !== chronopost_connection_manager::get_default_connection_type() ) {
+				$this->where[] = $wpdb->prepare(
+					"NOT EXISTS (SELECT 1 FROM {$meta_table} AS tracking_delivered WHERE tracking_delivered.{$meta_id} = {$table}.{$id_column} AND tracking_delivered.meta_key = %s AND tracking_delivered.meta_value = %s)",
+					chronopost_parcel::IS_DELIVERED_META_KEY,
+					chronopost_parcel::IS_DELIVERED_META_VALUE_TRUE
+				);
+			}
+			$matching_ids = $this->get_orders();
+		} finally {
+			$this->where = $original_where;
+		}
+
+		chronopost_parcel::merge_tracking_order_queue( $matching_ids );
 	}
 
 	public static function delete_label_meta_from_tracking_numbers( $tracking_numbers ) {

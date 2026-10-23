@@ -236,20 +236,9 @@ class chronopost_pro_order_model {
 	}
 
 	private function mark_order_for_tracking_update( $order_id ) {
-		$encoded_order_ids = get_option( chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME );
-		$order_ids         = [];
-
-		if ( ! empty( $encoded_order_ids ) ) {
-			$decoded = json_decode( $encoded_order_ids, true );
-			if ( is_array( $decoded ) ) {
-				$order_ids = $decoded;
-			}
+		if ( ! chronopost_parcel::enqueue_order_for_tracking_update( $order_id ) ) {
+			throw new \RuntimeException( 'Chronopost PRO tracking update could not be queued.' );
 		}
-
-		$order_ids[] = (int) $order_id;
-		$order_ids   = array_values( array_unique( array_filter( $order_ids ) ) );
-
-		update_option( chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME, wp_json_encode( $order_ids ) );
 	}
 
 	private function build_order_query_args( $date_from, $date_to, $status ) {

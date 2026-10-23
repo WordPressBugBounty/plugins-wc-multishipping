@@ -344,13 +344,7 @@ class chronopost_pro_rest_api {
 				}
 
 				if ( $this->is_dry_run_enabled() ) {
-					wms_logger(
-						sprintf(
-							'Chronopost PRO dry run: skipped order mutation for order #%d with payload %s',
-							$order_id,
-							wp_json_encode( $this->sanitize_for_log( $params ) )
-						)
-					);
+					wms_logger( 'Chronopost PRO dry run: skipped order mutation.' );
 
 					return true;
 				}
@@ -418,12 +412,7 @@ class chronopost_pro_rest_api {
 				];
 
 				if ( $this->is_dry_run_enabled() ) {
-					wms_logger(
-						sprintf(
-							'Chronopost PRO dry run: skipped address update with payload %s',
-							wp_json_encode( $this->sanitize_for_log( $params ) )
-						)
-					);
+					wms_logger( 'Chronopost PRO dry run: skipped address update.' );
 
 					return $this->build_address_response();
 				}
@@ -622,12 +611,6 @@ class chronopost_pro_rest_api {
 	private function log_request( $label, $request ) {
 		$payload = [
 			'label'       => $label,
-			'route'       => method_exists( $request, 'get_route' ) ? $request->get_route() : '',
-			'method'      => method_exists( $request, 'get_method' ) ? $request->get_method() : '',
-			'params'      => $this->sanitize_for_log( $request->get_params() ),
-			'json_params' => $this->sanitize_for_log( $request->get_json_params() ),
-			'headers'     => $this->sanitize_headers_for_log( $request ),
-			'body'        => $this->sanitize_for_log( $request->get_body() ),
 			'dry_run'     => $this->is_dry_run_enabled(),
 		];
 

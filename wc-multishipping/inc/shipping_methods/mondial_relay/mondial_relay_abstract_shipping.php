@@ -72,7 +72,7 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 				'desc_tip' => true,
 				'custom_attributes' => [ 
 					'min' => 0,
-					'step' => 0.1,
+					'step' => 0.001,
 				],
 			],
 			'shipping_rates' => [ 
@@ -92,10 +92,12 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 		$is_admin = current_user_can( 'manage_woocommerce' );
 		
 		if ( mondial_relay_shipping_methods::get_one_country_capabilities_info( $package['destination']['country'], $this->id ) ) {
-			$total_weight = floatval( $this->get_option( 'packaging_weight', 0 ) );
-			$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
-			if ( $woocommerce_weight_unit == 'g' && $total_weight > 0 )
-				$total_weight = $total_weight * 1000;
+			$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit', 'kg' );
+			$total_weight_in_woocommerce_unit = wc_get_weight(
+				(float) $this->get_option( 'packaging_weight', 0 ),
+				$woocommerce_weight_unit,
+				'kg'
+			);
 
 			$total_price = get_option( 'wms_mondial_relay_price_before_discount', 'yes' ) === 'no' ? $package['contents_cost'] : $package['cart_subtotal'];
 
@@ -104,16 +106,16 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 			$pricing_condition = $this->get_pricing_condition();
 
 			foreach ( $rates as $id => $one_rate ) {
-				if ( isset( $one_rate['shipping_class'] ) && ! is_array( $one_rate['shipping_class'] ) ) {
-					$rates[ $id ]['shipping_class'] = [ $one_rate['shipping_class'] ];
-				}
+				$shipping_class = $one_rate['shipping_class'] ?? [ self::WMS_ALL_SHIPPING_CLASS_CODE ];
+				$rates[ $id ]['shipping_class'] = is_array( $shipping_class ) ? $shipping_class : [ $shipping_class ];
 			}
 
 			foreach ( $package['contents'] as $item ) {
 				$product = $item['data'];
-				$total_weight += (float) $product->get_weight() * $item['quantity'];
+				$total_weight_in_woocommerce_unit += (float) $product->get_weight() * $item['quantity'];
 				$cart_shipping_classes[] = $product->get_shipping_class_id();
 			}
+			$total_weight = self::weight_in_kg( $total_weight_in_woocommerce_unit, $woocommerce_weight_unit );
 
 			$cart_shipping_classes = array_unique( $cart_shipping_classes );
 
@@ -125,7 +127,10 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 			foreach ( $rates as $one_rate ) {
 				if ( ! empty( array_intersect( $one_rate['shipping_class'], $cart_shipping_classes ) ) || in_array( self::WMS_ALL_SHIPPING_CLASS_CODE, $one_rate['shipping_class'] ) ) {
 					if ( 'weight' == $pricing_condition ) {
-						if ( $total_weight >= $one_rate['min'] && $total_weight < $one_rate['max'] ) {
+						$rate_min_weight = self::weight_in_kg( $one_rate['min'], $woocommerce_weight_unit );
+						$rate_max_weight = self::weight_in_kg( $one_rate['max'], $woocommerce_weight_unit );
+
+						if ( $total_weight >= $rate_min_weight && $total_weight < $rate_max_weight ) {
 							$matching_rates[] = $one_rate;
 						}
 					} elseif ( 'cart_amount' == $pricing_condition ) {
@@ -143,7 +148,8 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 					'total_weight' => $total_weight,
 					'total_price' => $total_price,
 					'pricing_condition' => $pricing_condition,
-					'rates' => $rates,
+					'rates' => self::rates_in_kg_for_debug( $rates, $woocommerce_weight_unit, $pricing_condition ),
+					'weight_unit' => 'kg',
 					'reason' => 'no_matching_rates',
 					'carrier_name' => 'Mondial Relay'
 				] );
@@ -182,7 +188,8 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 					'total_price' => $total_price,
 					'pricing_condition' => $pricing_condition,
 					'cart_shipping_classes' => $cart_shipping_classes,
-					'rates' => $rates,
+					'rates' => self::rates_in_kg_for_debug( $rates, $woocommerce_weight_unit, $pricing_condition ),
+					'weight_unit' => 'kg',
 					'reason' => 'no_matching_shipping_classes',
 					'carrier_name' => 'Mondial Relay'
 				] );
@@ -224,6 +231,27 @@ class mondial_relay_abstract_shipping extends abstract_shipping {
 				$this->add_rate( $rate );
 			}
 		}
+	}
+
+	private static function weight_in_kg( $weight, $from_unit ) {
+		return (float) wc_get_weight( (float) $weight, 'kg', $from_unit ?: 'kg' );
+	}
+
+	private static function rates_in_kg_for_debug( $rates, $from_unit, $pricing_condition ) {
+		if ( 'weight' !== $pricing_condition ) {
+			return $rates;
+		}
+
+		foreach ( $rates as $id => $rate ) {
+			if ( isset( $rate['min'] ) ) {
+				$rates[ $id ]['min'] = self::weight_in_kg( $rate['min'], $from_unit );
+			}
+			if ( isset( $rate['max'] ) ) {
+				$rates[ $id ]['max'] = self::weight_in_kg( $rate['max'], $from_unit );
+			}
+		}
+
+		return $rates;
 	}
 
 }

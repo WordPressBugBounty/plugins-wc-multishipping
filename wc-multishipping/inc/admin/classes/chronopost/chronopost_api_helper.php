@@ -5,6 +5,7 @@ namespace WCMultiShipping\inc\admin\classes\chronopost;
 
 
 use SoapClient;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
 
 class chronopost_api_helper {
 
@@ -253,22 +254,41 @@ class chronopost_api_helper {
 	}
 
 	public function register_multishipphing_parcels( $params ) {
+		if ( ! wms_is_pro_package() ) {
+			$result = ( new wms_free_label_proxy_client() )->create_label(
+				'chronopost',
+				$params,
+				get_option( 'wms_chronopost_label_format', 'PDF' )
+			);
+			if ( is_wp_error( $result ) ) {
+				if ( 'wms_free_label_carrier_error' === $result->get_error_code() ) {
+					wms_logger( __( 'Webservice error: Soap Connection Issue (shippingMultiParcelWithReservationV3)', 'wc-multishipping' ) );
+					wms_enqueue_message( $result->get_error_message(), 'error' );
+					return false;
+				}
 
-		$shipping_service_url = 'https://ws.chronopost.fr/shipping-cxf/ShippingServiceWS?wsdl';
-		if ( ! $this->is_soap_available( 'shipping_labels' ) ) {
-			return false;
-		}
-		try {
-			$client = new SoapClient( $shipping_service_url, [ 'trace' => true ] );
-			$result = $client->shippingMultiParcelWithReservationV3( $params );
+				wms_enqueue_message( $result->get_error_message(), 'error' );
+				return false;
+			}
 
-			if ( ! empty( $result->return->errorCode ) || empty( $result->return->reservationNumber ) ) {
+			if ( ! is_object( $result ) ) {
+				wms_enqueue_message( __( 'Chronopost returned an invalid response.', 'wc-multishipping' ), 'error' );
+				return false;
+			}
+
+			$error_code = $result->errorCode ?? null;
+			$is_provider_error = ( is_int( $error_code ) && 0 !== $error_code )
+				|| ( is_string( $error_code ) && preg_match( '/^[1-9][0-9]*$/', $error_code ) );
+			if ( $is_provider_error ) {
+				$error_message = isset( $result->errorMessage ) && is_scalar( $result->errorMessage )
+					? sanitize_text_field( (string) $result->errorMessage )
+					: __( 'Chronopost rejected this label request.', 'wc-multishipping' );
 				if ( is_admin() ) {
 					wms_enqueue_message(
 						sprintf(
 							__( 'Order %s : Parcel not generated. %s', 'wc-multishipping' ),
 							reset( $params['refValue'] )['shipperRef'],
-							$result->return->errorMessage
+							$error_message
 						),
 						'error'
 					);
@@ -277,59 +297,53 @@ class chronopost_api_helper {
 				return false;
 			}
 
-			return $result->return;
-		} catch (SoapFault $fault) {
-			wms_logger( __( 'Webservice error: Soap Connection Issue (shippingMultiParcelWithReservationV3)', 'wc-multishipping' ) );
-
-			return false;
-		} catch (\Exception $e) {
-			wms_logger( __( 'Webservice error: Soap Connection Issue (shippingMultiParcelWithReservationV3)', 'wc-multishipping' ) );
-			if ( is_admin() ) {
-				wms_enqueue_message(
-					sprintf(
-						__( 'Order %s : Parcel not generated. %s', 'wc-multishipping' ),
-						reset( $params['refValue'] )['shipperRef'],
-						$e->faultstring
-					),
-					'error'
-				);
+			if ( ! $this->has_successful_free_error_code( $error_code ) || ! $this->has_non_empty_scalar_reference( $result->reservationNumber ?? null ) || ! $this->has_valid_free_parcel_results( $result->resultParcelValue ?? null ) ) {
+				wms_enqueue_message( __( 'Chronopost returned an invalid response.', 'wc-multishipping' ), 'error' );
+				return false;
 			}
+
+			return $result;
+		}
+
+	}
+
+	private function has_valid_free_parcel_results( $parcel_results ) {
+		if ( empty( $parcel_results ) ) {
 			return false;
 		}
+
+		$parcels = is_array( $parcel_results ) ? $parcel_results : [ $parcel_results ];
+		foreach ( $parcels as $parcel ) {
+			if ( ! is_object( $parcel ) || ! $this->has_non_empty_scalar_reference( $parcel->skybillNumber ?? null ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private function has_successful_free_error_code( $error_code ) {
+		return ( is_int( $error_code ) && 0 === $error_code ) || ( is_string( $error_code ) && '0' === $error_code );
+	}
+
+	private function has_non_empty_scalar_reference( $reference ) {
+		if ( is_int( $reference ) ) {
+			return 0 !== $reference;
+		}
+
+		if ( ! is_string( $reference ) ) {
+			return false;
+		}
+
+		$reference = trim( $reference );
+		return '' !== $reference && ! preg_match( '/^0+$/', $reference );
 	}
 
 	public function get_labels_from_api( $tracking_number ) {
-		if ( ! $this->is_soap_available( 'download_labels' ) ) {
-			return false;
+		if ( ! wms_is_pro_package() ) {
+			return ( new wms_free_label_proxy_client() )->get_label_pdf( 'chronopost', $tracking_number );
 		}
 
-		$client = new SoapClient(
-			'https://www.chronopost.fr/shipping-cxf/ShippingServiceWS?wsdl', [ 'trace' => true ]
-		);
-		try {
-			$result = $client->getReservedSkybillWithTypeAndMode(
-				[ 
-					'reservationNumber' => $tracking_number,
-					'mode' => get_option( 'wms_chronopost_label_format', 'PDF' ),
-				]
-			);
-
-			if ( $result->return->errorCode === 0 ) {
-				return base64_decode( $result->return->skybill );
-			}
-		} catch (\Exception $e) {
-			wms_logger( __( 'Webservice error: Soap Connection Issue (get_labels_from_reservation)', 'wc-multishipping' ) );
-			wms_logger(
-				sprintf(
-					__( '------------ Details: %s', 'wc-multishipping' ),
-					print_r( $e, true )
-				)
-			);
-
-			return false;
-		}
-
-		return false;
 	}
 
 	public function cancel_skybill( $params ) {

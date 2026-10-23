@@ -27,6 +27,8 @@ class chronopost_meta_box extends abstract_meta_box
         $this->shipping_method_id = chronopost_order::get_shipping_method_name($this->order);
         if (!array_key_exists($this->shipping_method_id, chronopost_order::AVAILABLE_SHIPPING_METHODS)) return;
 
+		chronopost_helper::ensure_label_table();
+
 		wp_register_script( 'wms_meta_box', WMS_ADMIN_JS_URL . 'wms_meta_box.js?t=' . time(), [ 'jquery' ] );
 		wp_localize_script( 'wms_meta_box', 'wmsajaxurl', admin_url( 'admin-ajax.php' ) );
 		wp_enqueue_script( 'wms_meta_box' );
@@ -123,6 +125,7 @@ class chronopost_meta_box extends abstract_meta_box
             'chronopost_13_fresh',
             'chronopost_18_fresh',
             'chronopost_relais_fresh_13',
+            'chronopost_classic_fresh',
         ];
 
         if (!in_array($this->shipping_method_id, $shipping_methods_with_expiration_date)) return;
@@ -159,6 +162,7 @@ class chronopost_meta_box extends abstract_meta_box
             'chronopost_relais_europe',
             'chronopost_express',
             'chronopost_classic',
+            'chronopost_classic_fresh',
         ];
 
 
@@ -198,8 +202,10 @@ class chronopost_meta_box extends abstract_meta_box
         $parcel_class = $this->helper->get_parcel_class();
         $parcels_dimensions = $parcel_class::get_parcels_dimensions($this->order);
 
-        $max_weight = $this->shipping_method_id == 'chronopost_relais' || $this->shipping_method_id == 'chronopost_relais_europe' ? 20 : 30;
-        if (get_option('woocommerce_weight_unit') == 'g') $max_weight = $max_weight * 1000;
+        $is_relay = in_array($this->shipping_method_id, chronopost_order::ID_SHIPPING_METHODS_RELAY, true);
+        $max_weight = $is_relay ? 20 : 30;
+        $max_size = $is_relay ? 100 : 150;
+        $max_weight = wc_get_weight($max_weight, get_option('woocommerce_weight_unit'), 'kg');
 
         ?>
 
@@ -239,7 +245,7 @@ class chronopost_meta_box extends abstract_meta_box
 						   min="0.01"
 						   step="0.01"
 						   style="width: 100%;"
-                        <?php echo $one_dimension_label == 'weight' ? 'max="'.wms_display_value($max_weight).'"' : ''; ?>
+						max="<?php echo wms_display_value($one_dimension_label == 'weight' ? $max_weight : $max_size); ?>"
 						   data-order-id="<?php echo wms_display_value($this->order->get_id()); ?>"/>
 				</td>
 			</tr>
@@ -258,7 +264,7 @@ class chronopost_meta_box extends abstract_meta_box
 
         $wms_insurance_add = wms_get_var('int', 'wms_insurance_add', '0');
         $wms_insurance_amount = wms_get_var('int', 'wms_insurance_amount', '0');
-        $wms_expiration_date = wms_get_var('cmd', 'wms_expiration_date', '0');
+        $wms_expiration_date = wms_get_var('cmd', 'wms_expiration_date');
         $wms_saturday_shipping = wms_get_var('int', 'wms_chronopost_ship_on_saturday', '0');
         $wms_parcels_number = wms_get_var('int', 'wms_parcels_number', '0');
         $wms_parcels_dimensions = wms_get_var('array', 'wms_parcels_dimensions', []);
@@ -268,14 +274,31 @@ class chronopost_meta_box extends abstract_meta_box
         });
 
         $order = wc_get_order($post_id);
+        $shipping_method_id = chronopost_order::get_shipping_method_name($order);
+        if (!empty($wms_parcels_dimensions) && !chronopost_parcel::check_dimensions_values($shipping_method_id, $wms_parcels_dimensions)) {
+            return false;
+        }
+
         $meta_to_update = [
             '_wms_chronopost_insurance_add'      => $wms_insurance_add,
             '_wms_chronopost_insurance_amount'   => $wms_insurance_amount,
-            '_wms_chronopost_expiration_date'    => $wms_expiration_date,
             '_wms_chronopost_ship_on_saturday'   => $wms_saturday_shipping,
             '_wms_chronopost_parcels_number'     => $wms_parcels_number,
             '_wms_chronopost_parcels_dimensions' => $wms_parcels_dimensions,
         ];
+
+        if (null !== $wms_expiration_date) {
+            $expiration_date_value = \DateTimeImmutable::createFromFormat('!Y-m-d', $wms_expiration_date);
+            if ('' === $wms_expiration_date) {
+                $meta_to_update['_wms_chronopost_expiration_date'] = '';
+            } elseif (false === $expiration_date_value || $expiration_date_value->format('Y-m-d') !== $wms_expiration_date) {
+                wms_enqueue_message(__('The Chronopost expiration date must be a valid date in YYYY-MM-DD format.', 'wc-multishipping'), 'error');
+
+                return false;
+            } else {
+                $meta_to_update['_wms_chronopost_expiration_date'] = $wms_expiration_date;
+            }
+        }
 
         $save_order = false;
         foreach ($meta_to_update as $one_meta_to_update => $one_meta_value) {
@@ -288,5 +311,7 @@ class chronopost_meta_box extends abstract_meta_box
             }
         }
         if (!empty($save_order)) $order->save();
+
+        return true;
     }
 }

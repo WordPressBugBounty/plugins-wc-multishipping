@@ -6,8 +6,10 @@ use WCMultiShipping\inc\admin\classes\chronopost\auth\chronopost_auth_jwt;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_connection_manager;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_settings;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_shipping_methods;
+use WCMultiShipping\inc\admin\classes\chronopost\chronopost_order;
 use WCMultiShipping\inc\admin\classes\customer\wms_customer_registration;
 use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_shipping_methods;
+use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_order;
 use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
 use WCMultiShipping\inc\front\pickup\chronopost\chronopost_pickup_widget;
 use WCMultiShipping\inc\front\pickup\mondial_relay\mondial_relay_pickup_widget;
@@ -84,7 +86,7 @@ class wms_onboarding {
 			'step_statuses' => $step_statuses,
 			'has_existing_setup' => self::has_existing_setup(),
 			'links' => self::get_links( $zone_id ),
-			'dashboard' => self::get_dashboard_view_data( $draft, $zone_id, $selected_ids, $selected, $preview_products, $preview_product_id, $step_statuses ),
+			'dashboard' => self::get_dashboard_view_data( $draft, $zone_id, $selected_ids, $selected, $preview_products, $preview_product_id, $step_statuses, $show_wizard ),
 			'field_definitions' => [
 				'sender' => self::get_sender_fields(),
 				'chronopost_shipper' => self::get_chronopost_shipper_fields(),
@@ -296,7 +298,14 @@ class wms_onboarding {
 			return;
 		}
 
-		self::redirect_to_wizard( self::is_registration_required() ? self::STEP_ACTIVATION : self::STEP_CARRIERS );
+		$registration_required = self::is_registration_required();
+		$args = [];
+
+		if ( $registration_required && self::has_existing_setup() ) {
+			$args['existing_setup'] = '1';
+		}
+
+		self::redirect_to_wizard( $registration_required ? self::STEP_ACTIVATION : self::STEP_CARRIERS, $args );
 	}
 
 	public static function should_show_wizard() {
@@ -348,8 +357,13 @@ class wms_onboarding {
 	}
 
 	public static function get_registration_view_data() {
+		$is_existing_setup_activation = isset( $_GET['existing_setup'] )
+			&& '1' === wp_unslash( $_GET['existing_setup'] )
+			&& self::has_existing_setup();
+
 		return [
 			'installation_registered' => (bool) get_option( 'wms_customer_installation_registered', false ),
+			'is_existing_setup_activation' => $is_existing_setup_activation,
 			'email_required' => isset( $_GET['email_required'] ) && '1' === wp_unslash( $_GET['email_required'] ),
 			'license_error' => isset( $_GET['license_error'] ) && '1' === wp_unslash( $_GET['license_error'] ),
 			'mode' => method_exists( config_class::class, 'check_wms_api_key' ) ? 'license' : 'email',
@@ -363,7 +377,17 @@ class wms_onboarding {
 
 	public static function is_registration_required() {
 		if ( self::is_email_registration_mode() ) {
-			return ! (bool) get_option( 'wms_customer_installation_registered', false );
+			if ( (bool) get_option( 'wms_customer_installation_registered', false ) ) {
+				return false;
+			}
+
+			$customer_email = sanitize_email( (string) get_option( 'wms_customer_email', '' ) );
+			if ( self::has_existing_setup() && is_email( $customer_email ) ) {
+				update_option( 'wms_customer_installation_registered', true );
+				return false;
+			}
+
+			return true;
 		}
 
 		$license_expiration = (int) get_option( 'wms_license_expiration_date', 0 );
@@ -627,18 +651,28 @@ class wms_onboarding {
 		];
 	}
 
-	public static function get_dashboard_view_data( $draft, $zone_id, $selected_ids, $selected, $preview_products, $preview_product_id, $step_statuses ) {
+	public static function get_dashboard_view_data( $draft, $zone_id, $selected_ids, $selected, $preview_products, $preview_product_id, $step_statuses, $show_wizard = false ) {
 		$selected_carriers = self::get_selected_carriers( $draft );
 		if ( empty( $selected_carriers ) ) {
 			$selected_carriers = self::get_configured_connection_carriers();
 		}
 
-		$configured_count  = 0;
+		$configured_count = 0;
+		$eligible_order_count = 0;
+		$should_count_eligible_orders = ! $show_wizard && ! wms_is_pro_package();
 
 		foreach ( $selected_ids as $service_id ) {
 			if ( self::is_service_configured( $service_id, $zone_id ) || self::is_service_configured_anywhere( $service_id ) ) {
 				$configured_count++;
 			}
+		}
+
+		if ( $should_count_eligible_orders && in_array( 'chronopost', $selected_carriers, true ) ) {
+			$eligible_order_count += chronopost_order::count_label_eligible_orders();
+		}
+
+		if ( $should_count_eligible_orders && in_array( 'mondial_relay', $selected_carriers, true ) ) {
+			$eligible_order_count += mondial_relay_order::count_label_eligible_orders();
 		}
 
 		return [
@@ -650,6 +684,8 @@ class wms_onboarding {
 			'preview_product_label' => self::get_preview_product_label( $preview_product_id, $preview_products ),
 			'step_statuses' => $step_statuses,
 			'services' => $selected,
+			'eligible_order_count' => max( 0, (int) $eligible_order_count ),
+			'estimated_minutes_saved' => max( 0, (int) $eligible_order_count * 5 ),
 		];
 	}
 
@@ -1192,7 +1228,7 @@ class wms_onboarding {
 		];
 	}
 
-	private static function has_existing_setup() {
+	public static function has_existing_setup() {
 		$auth_jwt = new chronopost_auth_jwt();
 		$has_chronopost_pro = $auth_jwt->is_enrollment_complete() && ! $auth_jwt->is_refresh_token_expired();
 		$has_wms_options = self::has_any_option_value(

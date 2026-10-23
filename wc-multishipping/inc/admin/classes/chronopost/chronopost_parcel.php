@@ -16,6 +16,9 @@ class chronopost_parcel extends abstract_parcel {
 	const IS_DELIVERED_META_VALUE_FALSE = '0';
 
 	const UPDATE_STATUS_PERIOD = '-15 days';
+	const STATUS_UPDATE_BATCH_SIZE = 10;
+	const STATUS_UPDATE_MAX_SECONDS = 20;
+	private static $tracking_in_progress = false;
 
 	const LAST_EVENT_CODE_META_KEY = 'wms_last_event_code';
 	const LAST_EVENT_DATE_META_KEY = 'wmd_last_event_date';
@@ -31,92 +34,318 @@ class chronopost_parcel extends abstract_parcel {
 		return new chronopost_helper();
 	}
 
-	public static function update_all_status() {
-		$encoded_orders_to_update = get_option( chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME );
-		if ( empty( $encoded_orders_to_update ) )
-			return;
+	public static function get_tracking_order_queue() {
+		return self::read_tracking_order_queue();
+	}
 
+	public static function merge_tracking_order_queue( $order_ids ) {
+		$order_ids = self::normalize_tracking_order_ids( (array) $order_ids );
+		return self::mutate_tracking_order_queue( function ( $queued_ids ) use ( $order_ids ) {
+			foreach ( $order_ids as $order_id ) {
+				if ( ! in_array( $order_id, $queued_ids, true ) ) {
+					$queued_ids[] = $order_id;
+				}
+			}
+			return $queued_ids;
+		} );
+	}
 
-		$orders_to_update = json_decode( $encoded_orders_to_update );
-		if ( empty( $orders_to_update ) )
-			return;
-
-		if ( ! is_array( $orders_to_update ) ) {
-			$orders_to_update = [ $orders_to_update ];
+	public static function enqueue_order_for_tracking_update( $order_id ) {
+		$order_ids = self::normalize_tracking_order_ids( [ $order_id ] );
+		if ( empty( $order_ids ) ) {
+			return false;
 		}
 
-		$splitted_order_ids = array_splice( $orders_to_update, 0, 10 );
+		$order_id = reset( $order_ids );
+		self::mutate_tracking_order_queue( function ( $queued_ids ) use ( $order_id ) {
+			$occurrences = count( array_filter( $queued_ids, function ( $queued_id ) use ( $order_id ) {
+				return $order_id === $queued_id;
+			} ) );
+			if ( $occurrences < 2 ) {
+				$queued_ids[] = $order_id;
+			}
+			return $queued_ids;
+		} );
+		return true;
+	}
 
-		$chronopost_label_class = new chronopost_label();
-		$chronopost_api_helper = new chronopost_api_helper();
-		$should_update_order_status = 'jwt' !== chronopost_connection_manager::get_default_connection_type();
+	public static function checkpoint_tracking_order( $order_id, $retry ) {
+		$order_ids = self::normalize_tracking_order_ids( [ $order_id ] );
+		if ( empty( $order_ids ) ) {
+			return false;
+		}
 
-		foreach ( $splitted_order_ids as $one_order_id ) {
-			$change_order_status = false;
+		$order_id = reset( $order_ids );
+		self::mutate_tracking_order_queue( function ( $queued_ids ) use ( $order_id, $retry ) {
+			$queue_index = array_search( $order_id, $queued_ids, true );
+			if ( false !== $queue_index ) {
+				unset( $queued_ids[ $queue_index ] );
+				$queued_ids = array_values( $queued_ids );
+			}
 
-			if ( empty( $one_order_id ) ) {
+			if ( $retry && ! in_array( $order_id, $queued_ids, true ) ) {
+				$queued_ids[] = $order_id;
+			}
+			return $queued_ids;
+		} );
+		return true;
+	}
+
+	private static function mutate_tracking_order_queue( $mutation ) {
+		global $wpdb;
+
+		$option_name = chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME;
+		for ( $attempt = 0; $attempt < 10; $attempt++ ) {
+			$option_row = self::read_tracking_queue_option_row( $option_name );
+			$stored_value = null === $option_row ? null : $option_row->option_value;
+			$autoloaded = null !== $option_row && self::is_tracking_option_autoloaded( $option_row->autoload );
+			$queued_ids = self::normalize_tracking_order_ids( json_decode( null === $stored_value ? '[]' : $stored_value, true ), 2 );
+			$updated_ids = self::normalize_tracking_order_ids( call_user_func( $mutation, $queued_ids ), 2 );
+			$encoded_ids = wp_json_encode( $updated_ids );
+			if ( ! is_string( $encoded_ids ) ) {
+				throw new \RuntimeException( 'Chronopost tracking queue could not be encoded.' );
+			}
+			if ( $stored_value === $encoded_ids && ! $autoloaded ) {
+				return $updated_ids;
+			}
+
+			if ( null === $stored_value ) {
+				if ( add_option( $option_name, $encoded_ids, '', false ) ) {
+					self::clear_tracking_option_cache( $option_name );
+					return $updated_ids;
+				}
 				continue;
 			}
 
-			$order = wc_get_order( $one_order_id );
-			if ( empty( $order ) )
-				continue;
-
-			$shipment_data = $order->get_meta( '_wms_chronopost_shipment_data' );
-			if ( empty( $shipment_data ) || empty( $shipment_data['_wms_outward_parcels'] || empty( $shipment_data['_wms_outward_parcels']['_wms_parcels'] ) ) ) {
-				unset( $orders_to_update[ array_search( $one_order_id, $orders_to_update ) ] );
-				$orders_to_update[] = $one_order_id;
-				continue;
+			$query = $wpdb->prepare(
+				"UPDATE {$wpdb->options} SET option_value = %s, autoload = 'no' WHERE option_name = %s AND BINARY option_value = BINARY %s AND BINARY autoload = BINARY %s",
+				$encoded_ids,
+				$option_name,
+				$stored_value,
+				$option_row->autoload
+			);
+			$rows_updated = $wpdb->query( $query );
+			if ( false === $rows_updated ) {
+				throw new \RuntimeException( 'Chronopost tracking queue database update failed.' );
 			}
-
-			foreach ( $shipment_data['_wms_outward_parcels']['_wms_parcels'] as $one_outward_parcel ) {
-				$tracking_number = $one_outward_parcel['_wms_parcel_skybill_number'];
-				if ( empty( $tracking_number ) ) {
-					unset( $orders_to_update[ array_search( $one_order_id, $orders_to_update ) ] );
-					$orders_to_update[] = $one_order_id;
-					continue;
-				}
-
-				$chronopost_label_class->payload = [];
-				$chronopost_label_class->build_tracking_payload( $order );
-				$api_result = $chronopost_api_helper->get_status( $chronopost_label_class->payload );
-
-				if ( 0 != $api_result->errorCode || empty( $api_result->listEventInfoComp->events ) ) {
-					unset( $orders_to_update[ array_search( $one_order_id, $orders_to_update ) ] );
-					$orders_to_update[] = $one_order_id;
-					continue;
-				}
-				$last_event = is_array( $api_result->listEventInfoComp->events ) ? end( $api_result->listEventInfoComp->events ) : $api_result->listEventInfoComp->events;
-				$last_event_date = strtotime( str_replace( '/', '-', $last_event->eventDate ) );
-				$event_last_code = $last_event->code;
-				$last_event_label = $last_event->eventLabel;
-				$is_delivered = ( 'D' == trim( $event_last_code ) ) ? true : false;
-
-				$order->update_meta_data( self::LAST_EVENT_CODE_META_KEY, $event_last_code );
-				$order->update_meta_data( self::LAST_EVENT_DATE_META_KEY, $last_event_date );
-				$order->update_meta_data( self::LAST_EVENT_LABEL_META_KEY, $last_event_label );
-				$order->update_meta_data(
-					self::IS_DELIVERED_META_KEY,
-					$is_delivered ? self::IS_DELIVERED_META_VALUE_TRUE : self::IS_DELIVERED_META_VALUE_FALSE
-				);
-				$order->save();
-
-				if ( $is_delivered ) {
-					$change_order_status = chronopost_order::WC_WMS_DELIVERED;
-					unset( $orders_to_update[ array_search( $one_order_id, $orders_to_update ) ] );
-				} else {
-					$change_order_status = self::get_status_from_code( $event_last_code );
-				}
-			}
-			if ( $should_update_order_status && ! empty( $change_order_status ) ) {
-				$order->set_status( $change_order_status );
-				$order->save();
+			if ( 1 === (int) $rows_updated ) {
+				self::clear_tracking_option_cache( $option_name, $autoloaded );
+				return $updated_ids;
 			}
 		}
 
-		update_option( chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME, json_encode( $orders_to_update ) );
+		throw new \RuntimeException( 'Chronopost tracking queue changed too often to update safely.' );
+	}
 
-		return;
+	private static function read_tracking_order_queue() {
+		$option_row = self::read_tracking_queue_option_row( chronopost_order::ORDER_IDS_TO_UPDATE_NAME_OPTION_NAME );
+		$stored_value = null === $option_row ? null : $option_row->option_value;
+		return self::normalize_tracking_order_ids( json_decode( null === $stored_value ? '[]' : $stored_value, true ) );
+	}
+
+	private static function read_tracking_queue_option_row( $option_name ) {
+		global $wpdb;
+		self::clear_tracking_option_cache( $option_name );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT option_value, autoload FROM {$wpdb->options} WHERE option_name = %s LIMIT 1", $option_name ) );
+		if ( ! empty( $wpdb->last_error ) ) {
+			throw new \RuntimeException( 'Chronopost tracking queue database read failed.' );
+		}
+		return is_object( $row ) && isset( $row->option_value, $row->autoload ) ? $row : null;
+	}
+
+	private static function clear_tracking_option_cache( $option_name, $clear_alloptions = false ) {
+		if ( $clear_alloptions ) {
+			wp_cache_delete( 'alloptions', 'options' );
+		}
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( $option_name, 'options' );
+	}
+
+	private static function is_tracking_option_autoloaded( $autoload ) {
+		return in_array( strtolower( (string) $autoload ), [ 'yes', 'on', 'auto', 'auto-on' ], true );
+	}
+
+	private static function normalize_tracking_order_ids( $order_ids, $max_occurrences = 1 ) {
+		if ( ! is_array( $order_ids ) ) {
+			$order_ids = is_scalar( $order_ids ) ? [ $order_ids ] : [];
+		}
+
+		$normalized_ids = [];
+		$occurrence_counts = [];
+		foreach ( $order_ids as $order_id ) {
+			if ( is_int( $order_id ) && $order_id > 0 ) {
+				$normalized_id = $order_id;
+			} elseif ( is_string( $order_id ) && ctype_digit( $order_id ) && (int) $order_id > 0 ) {
+				$normalized_id = (int) $order_id;
+			} else {
+				continue;
+			}
+
+			$occurrences = $occurrence_counts[ $normalized_id ] ?? 0;
+			if ( $occurrences < $max_occurrences ) {
+				$normalized_ids[] = $normalized_id;
+				$occurrence_counts[ $normalized_id ] = $occurrences + 1;
+			}
+		}
+
+		return $normalized_ids;
+	}
+
+	public static function update_all_status( $refresh_queue = false ) {
+		global $wpdb;
+
+		if ( self::$tracking_in_progress ) {
+			return;
+		}
+
+		$lock_name = 'wms_cp_tracking_' . md5( DB_NAME . $wpdb->prefix );
+		$lock_acquired = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $lock_name ) );
+		if ( '1' !== (string) $lock_acquired ) {
+			if ( null === $lock_acquired ) {
+				wms_logger( 'Chronopost tracking: database lock unavailable; synchronization deferred.' );
+			}
+			return;
+		}
+		self::$tracking_in_progress = true;
+
+		try {
+			if ( $refresh_queue ) {
+				$order_class = new chronopost_order();
+				$order_class->add_orders_to_update();
+			}
+
+			$orders_to_update = self::get_tracking_order_queue();
+			$deadline = microtime( true ) + self::STATUS_UPDATE_MAX_SECONDS;
+			$is_classic = 'jwt' !== chronopost_connection_manager::get_default_connection_type();
+
+			foreach ( array_chunk( $orders_to_update, self::STATUS_UPDATE_BATCH_SIZE ) as $batch ) {
+				foreach ( $batch as $order_id ) {
+					if ( microtime( true ) >= $deadline || ! self::owns_tracking_lock( $lock_name ) ) {
+						return;
+					}
+
+					try {
+						$retry = self::update_order_tracking( $order_id, $is_classic, $lock_name );
+					} catch ( \Throwable $exception ) {
+						$retry = true;
+						wms_logger( 'Chronopost tracking: order ' . $order_id . ' deferred after a processing error.' );
+					}
+
+					if ( ! self::owns_tracking_lock( $lock_name ) ) {
+						return;
+					}
+					try {
+						self::checkpoint_tracking_order( $order_id, $retry );
+					} catch ( \Throwable $exception ) {
+						wms_logger( 'Chronopost tracking: queue checkpoint failed; order ' . $order_id . ' remains queued.' );
+						return;
+					}
+				}
+			}
+		} finally {
+			self::$tracking_in_progress = false;
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name ) );
+		}
+	}
+
+	private static function owns_tracking_lock( $lock_name ) {
+		global $wpdb;
+		return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT IS_USED_LOCK(%s) = CONNECTION_ID()', $lock_name ) );
+	}
+
+	private static function update_order_tracking( $order_id, $is_classic, $lock_name ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order || in_array( $order->get_status(), [ 'completed', 'cancelled', 'refunded', 'failed', 'checkout-draft', 'trash' ], true ) ) {
+			return false;
+		}
+		if ( self::should_skip_delivered_order( $order, $is_classic ) ) {
+			return false;
+		}
+
+		$shipment_data = $order->get_meta( '_wms_chronopost_shipment_data', true );
+		$parcels = $shipment_data['_wms_outward_parcels']['_wms_parcels'] ?? [];
+		if ( empty( $parcels ) || ! is_array( $parcels ) ) {
+			return true;
+		}
+
+		$label = new chronopost_label();
+		$api = new chronopost_api_helper();
+		$statuses = [];
+		$latest_event = null;
+		$latest_date = 0;
+
+		foreach ( $parcels as $parcel ) {
+			if ( ! is_array( $parcel ) ) {
+				$statuses[] = false;
+				continue;
+			}
+			$tracking_number = $parcel['_wms_parcel_skybill_number'] ?? '';
+			$label->payload = [];
+			if ( ! $label->build_tracking_payload( $order, $tracking_number ) ) {
+				$statuses[] = false;
+				continue;
+			}
+			$result = $api->get_status( $label->payload );
+			if ( ! is_object( $result ) || ! isset( $result->errorCode ) || 0 != $result->errorCode || empty( $result->listEventInfoComp->events ) ) {
+				$statuses[] = false;
+				continue;
+			}
+			$events = is_array( $result->listEventInfoComp->events ) ? $result->listEventInfoComp->events : [ $result->listEventInfoComp->events ];
+			$statuses[] = self::get_status_from_events( $events );
+			foreach ( $events as $event ) {
+				if ( ! is_object( $event ) ) {
+					continue;
+				}
+				$date = strtotime( str_replace( '/', '-', $event->eventDate ?? '' ) );
+				if ( $date && $date >= $latest_date ) {
+					$latest_event = $event;
+					$latest_date = $date;
+				}
+			}
+		}
+
+		if ( ! self::owns_tracking_lock( $lock_name ) ) {
+			return true;
+		}
+		$has_usable_status = false;
+		foreach ( $statuses as $parcel_status ) {
+			if ( false !== $parcel_status ) {
+				$has_usable_status = true;
+				break;
+			}
+		}
+		if ( ! $has_usable_status ) {
+			return true;
+		}
+
+		$status = self::aggregate_parcel_statuses( $statuses );
+		$is_delivered = chronopost_order::WC_WMS_DELIVERED === $status;
+		if ( $latest_event ) {
+			$order->update_meta_data( self::LAST_EVENT_CODE_META_KEY, self::normalize_tracking_code( $latest_event->code ?? '' ) );
+			$order->update_meta_data( self::LAST_EVENT_DATE_META_KEY, $latest_date );
+			$order->update_meta_data( self::LAST_EVENT_LABEL_META_KEY, $latest_event->eventLabel ?? '' );
+		}
+		$order->update_meta_data( self::IS_DELIVERED_META_KEY, $is_delivered ? self::IS_DELIVERED_META_VALUE_TRUE : self::IS_DELIVERED_META_VALUE_FALSE );
+		if ( $is_classic && $status && 'wc-' . $order->get_status() !== $status ) {
+			$order->set_status( $status );
+		}
+		$order->save();
+
+		return ! $is_delivered;
+	}
+
+	private static function aggregate_parcel_statuses( $statuses ) {
+		if ( empty( $statuses ) ) {
+			return false;
+		}
+		$unique_statuses = array_unique( $statuses, SORT_REGULAR );
+		if ( 1 === count( $unique_statuses ) ) {
+			return reset( $unique_statuses );
+		}
+		if ( in_array( chronopost_order::WC_WMS_DELIVERED, $statuses, true ) || in_array( chronopost_order::WC_WMS_TRANSIT, $statuses, true ) ) {
+			return chronopost_order::WC_WMS_TRANSIT;
+		}
+		return false;
 	}
 
 	public static function register_parcels_from_order( $order, $is_return_order = false ) {
@@ -158,11 +387,6 @@ class chronopost_parcel extends abstract_parcel {
 		if ( ! self::store_parcels_information( $order, $api_result, $is_return_order ) )
 			return false;
 
-		$post_generation_status = get_option( 'wms_chronopost_section_label_status_post_generation', '' );
-		if ( ! empty( $post_generation_status ) ) {
-			$order->set_status( $post_generation_status );
-			$order->save();
-		}
 
 		return true;
 	}
@@ -214,6 +438,10 @@ class chronopost_parcel extends abstract_parcel {
 		if ( empty( $parcels_dimensions ) )
 			return false;
 
+		return static::check_dimensions_values( $shipping_method_id, $parcels_dimensions );
+	}
+
+	public static function check_dimensions_values( $shipping_method_id, $parcels_dimensions ) {
 		foreach ( $parcels_dimensions as $one_parcel_dimension ) {
 
 			if ( empty( $one_parcel_dimension['weight'] ) ) {
@@ -225,20 +453,19 @@ class chronopost_parcel extends abstract_parcel {
 				return false;
 			}
 
-			$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
+			if ( in_array( $shipping_method_id, chronopost_order::ID_SHIPPING_METHODS_RELAY, true ) ) {
 
-			if ( $shipping_method_id === 'chronopost_relais' || $shipping_method_id === 'chronopost_relais_europe' || $shipping_method_id === 'chronopost_relais_dom' || $shipping_method_id === 'chronopost_2shop' || $shipping_method_id === 'chronopost_2shop_europe' ) {
-
-				$max_weight = ( $woocommerce_weight_unit == 'g' ? 20000 : 20 ); // Kg
+				$max_weight_kg = 20;
 				$max_size = 100; // cm
 				$max_global_size = 250; //cm
 			} else {
-				$max_weight = ( $woocommerce_weight_unit == 'g' ? 20000 : 30 );
+				$max_weight_kg = 30;
 				$max_size = 150; // cm
 				$max_global_size = 300; // cm
 			}
+			$max_weight = wc_get_weight( $max_weight_kg, get_option( 'woocommerce_weight_unit' ), 'kg' );
 			if ( $one_parcel_dimension['weight'] > $max_weight ) {
-				wms_enqueue_message( sprintf( __( 'Parcel dimensions exceed the weight limit (%s kg)', 'wc-multishipping' ), $max_weight ), 'error' );
+				wms_enqueue_message( sprintf( __( 'Parcel dimensions exceed the weight limit (%s kg)', 'wc-multishipping' ), $max_weight_kg ), 'error' );
 
 				return false;
 			}
@@ -308,6 +535,9 @@ class chronopost_parcel extends abstract_parcel {
 		$shipment_data_to_save = ( is_array( $old_shipment_data ) ? array_merge( $old_shipment_data, $new_shipment_data ) : $new_shipment_data );
 
 		$order->update_meta_data( '_wms_chronopost_shipment_data', $shipment_data_to_save );
+		if ( ! $return ) {
+			$order->update_meta_data( self::IS_DELIVERED_META_KEY, self::IS_DELIVERED_META_VALUE_FALSE );
+		}
 		$order->save();
 
 		return true;
@@ -526,6 +756,7 @@ class chronopost_parcel extends abstract_parcel {
 	}
 
 	private static function get_status_from_code( $code ) {
+		$code = self::normalize_tracking_code( $code );
 		if ( empty( $code ) )
 			return false;
 
@@ -534,15 +765,67 @@ class chronopost_parcel extends abstract_parcel {
 			'PC' => chronopost_order::WC_WMS_TRANSIT,
 			'SC' => chronopost_order::WC_WMS_TRANSIT,
 			'CL' => chronopost_order::WC_WMS_TRANSIT,
+			'EC' => chronopost_order::WC_WMS_TRANSIT,
 			'TS' => chronopost_order::WC_WMS_TRANSIT,
+			'SD' => chronopost_order::WC_WMS_TRANSIT,
 			'TA' => chronopost_order::WC_WMS_TRANSIT,
+			'RB' => chronopost_order::WC_WMS_TRANSIT,
+			'AB' => chronopost_order::WC_WMS_TRANSIT,
+			'SM' => chronopost_order::WC_WMS_TRANSIT,
 			'D' => chronopost_order::WC_WMS_DELIVERED,
+			'D1' => chronopost_order::WC_WMS_DELIVERED,
+			'D2' => chronopost_order::WC_WMS_DELIVERED,
+			'D3' => chronopost_order::WC_WMS_DELIVERED,
+			'D4' => chronopost_order::WC_WMS_DELIVERED,
+			'D5' => chronopost_order::WC_WMS_DELIVERED,
+			'R' => chronopost_order::WC_WMS_DELIVERED,
 		];
 
 		if ( empty( $status_from_code[ $code ] ) )
 			return false;
 
 		return $status_from_code[ $code ];
+	}
+
+	private static function get_status_from_events( $events ) {
+		if ( empty( $events ) ) {
+			return false;
+		}
+
+		$events = is_array( $events ) ? $events : [ $events ];
+		$latest_known_status = false;
+
+		foreach ( array_reverse( $events ) as $event ) {
+			if ( ! is_object( $event ) || empty( $event->code ) ) {
+				continue;
+			}
+
+			$status = self::get_status_from_code( $event->code );
+			if ( chronopost_order::WC_WMS_DELIVERED === $status ) {
+				return $status;
+			}
+
+			if ( false === $latest_known_status && false !== $status ) {
+				$latest_known_status = $status;
+			}
+		}
+
+		return $latest_known_status;
+	}
+
+	private static function normalize_tracking_code( $code ) {
+		return trim( (string) $code );
+	}
+
+	private static function requeue_order( &$orders_to_update, $order_id ) {
+		if ( ! in_array( $order_id, $orders_to_update, true ) ) {
+			$orders_to_update[] = $order_id;
+		}
+	}
+
+	private static function should_skip_delivered_order( $order, $is_classic_connection ) {
+		return $is_classic_connection
+			&& self::IS_DELIVERED_META_VALUE_TRUE === $order->get_meta( self::IS_DELIVERED_META_KEY, true );
 	}
 
 }

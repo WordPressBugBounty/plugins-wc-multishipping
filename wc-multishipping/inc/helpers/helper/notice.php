@@ -24,6 +24,7 @@ function wms_enqueue_message($message, $type = 'success')
     $handledTypes = ['info', 'warning', 'error', 'success'];
 
     if (in_array($type, $handledTypes)) {
+        $GLOBALS['wms_message_enqueue_count'][$type] = ($GLOBALS['wms_message_enqueue_count'][$type] ?? 0) + 1;
         wms_session();
         if (empty($_SESSION['wms_message'.$type]) || !in_array($message, $_SESSION['wms_message'.$type])) {
             $_SESSION['wms_message'.$type][] = $message;
@@ -31,6 +32,11 @@ function wms_enqueue_message($message, $type = 'success')
     }
 
     return true;
+}
+
+function wms_get_enqueued_message_count($type)
+{
+    return (int) ($GLOBALS['wms_message_enqueue_count'][$type] ?? 0);
 }
 
 

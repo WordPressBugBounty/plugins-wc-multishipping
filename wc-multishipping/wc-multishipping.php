@@ -160,6 +160,7 @@ add_action( 'woocommerce_blocks_loaded', function () {
  * Activation hook
  */
 register_activation_hook( __FILE__, function() {
+	update_class::create_wms_db();
 	// Set transient to trigger redirect to welcome page
 	set_transient( 'wms_activation_redirect', true, 30 );
 } );

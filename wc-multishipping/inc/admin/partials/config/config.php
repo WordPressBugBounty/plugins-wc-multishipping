@@ -83,6 +83,16 @@ if ( ! $view_data['show_wizard'] ) {
 }
 
 $dashboard_total_checks = count( $dashboard_checks );
+$is_free_plan = false;
+$pro_upgrade_url = '';
+$eligible_order_count = max( 0, (int) ( $dashboard['eligible_order_count'] ?? 0 ) );
+$free_label_generations_remaining = 3;
+$is_free_plan = ! wms_is_pro_package();
+if ( ! $view_data['show_wizard'] && $is_free_plan ) {
+	$free_label_generations_remaining = ( new \WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client() )->get_remaining();
+    \WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry::track_pro_gate_view( 'dashboard_roi', 'bulk_labels', $eligible_order_count );
+    $pro_upgrade_url = \WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry::get_pro_upgrade_url( 'dashboard_roi', 'bulk_labels', $eligible_order_count );
+}
 $connection_carriers = array_values( array_intersect( [ 'chronopost', 'mondial_relay' ], $selected_carriers ) );
 $active_connection_carrier = sanitize_key( wp_unslash( $_GET['carrier'] ?? '' ) );
 if ( ! in_array( $active_connection_carrier, $connection_carriers, true ) ) {
@@ -206,6 +216,9 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                         <?php else : ?>
                             <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="wms-step-form wms-step-form--activation">
                                 <input type="hidden" name="action" value="wms_save_customer_email">
+                                <?php if ( ! empty( $registration['is_existing_setup_activation'] ) ) : ?>
+                                    <input type="hidden" name="wms_existing_setup" value="1">
+                                <?php endif; ?>
                                 <?php wp_nonce_field( 'wms_customer_email_action', 'wms_customer_email_nonce' ); ?>
 
                                 <section class="wms-panel wms-panel--plain">
@@ -220,7 +233,9 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
 
                                 <div class="wms-form-actions">
                                     <span></span>
-                                    <button type="submit" class="button button-primary"><?php esc_html_e( 'Continue to carriers', 'wc-multishipping' ); ?></button>
+                                    <button type="submit" class="button button-primary">
+                                        <?php echo esc_html( ! empty( $registration['is_existing_setup_activation'] ) ? __( 'Continue to dashboard', 'wc-multishipping' ) : __( 'Continue to carriers', 'wc-multishipping' ) ); ?>
+                                    </button>
                                 </div>
                             </form>
                         <?php endif; ?>
@@ -354,7 +369,7 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                                             </label>
                                         </div>
                                         <div class="wms-inline-note">
-                                            <?php echo wp_kses_post( \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_settings::get_test_credentials_html() ); ?>
+                                            <?php echo wp_kses_post( \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_settings::get_account_documentation_html() ); ?>
                                         </div>
                                         <div class="wms-inline-actions">
                                             <button type="button" class="button" id="wms_mondial_relay_account_test_credentials"><?php esc_html_e( 'Test Mondial Relay credentials', 'wc-multishipping' ); ?></button>
@@ -555,6 +570,35 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                                         <span class="wms-dashboard-badge"><?php echo esc_html( $check['complete'] ? __( 'Ready', 'wc-multishipping' ) : __( 'Needs work', 'wc-multishipping' ) ); ?></span>
                                     </a>
                                 <?php endforeach; ?>
+                                <?php
+                                if ( $is_free_plan ) :
+                                ?>
+                                    <div class="wms-dashboard-check wms-dashboard-check--pro">
+                                        <span class="wms-status-dot" aria-hidden="true"></span>
+                                        <span class="wms-dashboard-check__content">
+											<strong>
+												<?php if ( $free_label_generations_remaining > 0 ) : ?>
+													<?php echo esc_html( sprintf( _n( '%d génération d’étiquette gratuite restante', '%d générations d’étiquettes gratuites restantes', $free_label_generations_remaining, 'wc-multishipping' ), $free_label_generations_remaining ) ); ?>
+												<?php else : ?>
+													<?php esc_html_e( 'Vos 3 générations gratuites ont été utilisées', 'wc-multishipping' ); ?>
+												<?php endif; ?>
+											</strong>
+											<small>
+												<?php echo esc_html( $free_label_generations_remaining > 0
+													? __( 'Testez Mondial Relay ou Chronopost depuis une commande. Une étiquette générée utilise un crédit ; les erreurs du transporteur ne consomment rien.', 'wc-multishipping' )
+													: __( 'Passez à la version PRO pour continuer à créer vos étiquettes directement dans WooCommerce, sans limite.', 'wc-multishipping' ) ); ?>
+											</small>
+											<span class="wms-dashboard-check__cta">
+												<a class="button button-primary" href="<?php echo esc_url( $pro_upgrade_url ); ?>">
+													<?php esc_html_e( 'Passer à la version PRO — étiquettes illimitées', 'wc-multishipping' ); ?>
+												</a>
+											</span>
+										</span>
+										<span class="wms-dashboard-badge"><?php echo esc_html( sprintf( __( '%d / 3 restantes', 'wc-multishipping' ), $free_label_generations_remaining ) ); ?></span>
+                                    </div>
+                                <?php
+                                endif;
+                                ?>
                             </div>
                         </section>
                     </main>
@@ -600,8 +644,8 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                             </div>
                             <div class="wms-telemetry-form">
                                 <ul class="wms-telemetry-list">
-                                    <li><?php esc_html_e( 'Never sends emails, raw license keys, site URLs, carrier credentials, order data, or logs.', 'wc-multishipping' ); ?></li>
-                                    <li><?php esc_html_e( 'Uses a technical installation ID only for diagnostics.', 'wc-multishipping' ); ?></li>
+									<li><?php esc_html_e( 'Les diagnostics techniques n’envoient jamais les identifiants transporteur, les commandes ni les journaux.', 'wc-multishipping' ); ?></li>
+									<li><?php esc_html_e( 'Pour une génération gratuite, seules les données nécessaires à l’étiquette sont transmises de façon sécurisée à WcMultiShipping puis au transporteur. Elles ne sont pas conservées.', 'wc-multishipping' ); ?></li>
                                 </ul>
                                 <div class="wms-telemetry-actions">
                                     <span class="wms-telemetry-status is-enabled">

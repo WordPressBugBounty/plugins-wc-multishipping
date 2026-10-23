@@ -5,6 +5,8 @@ namespace WCMultiShipping\inc\admin\classes\mondial_relay;
 
 
 use SoapClient;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
+use WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_label_generator_factory;
 
 class mondial_relay_api_helper {
 	const TRACKING_API_KEY = "";
@@ -160,29 +162,16 @@ class mondial_relay_api_helper {
 		}
 	}
 
-	public function register_parcels( $params ) {
-		$shipping_service_url = 'https://api.mondialrelay.com/Web_Services.asmx?wsdl';
-		$client = new SoapClient( $shipping_service_url, [ 'trace' => true ] );
-		$result = $client->WSI2_CreationEtiquette( $params );
-
-		if ( ! isset( $result->WSI2_CreationEtiquetteResult->STAT ) || $result->WSI2_CreationEtiquetteResult->STAT !== '0' ) {
-			if ( is_admin() ) {
-				wms_logger(
-					sprintf(
-						__( 'Order %s : Parcel not generated. %s', 'wc-multishipping' ),
-						$params['NDossier'], print_r( $result->WSI2_CreationEtiquetteResult, true )
-					)
-				);
-			}
-		}
-
-		return $result->WSI2_CreationEtiquetteResult;
-		wms_logger( __( 'Webservice error: Soap Connection Issue (shippingMultiParcelWithReservationV3)', 'wc-multishipping' ) );
-
-		return false;
+	public function register_parcels( $params, $context = [] ) {
+		$generator = mondial_relay_label_generator_factory::create();
+		return $generator->register_parcels( $params, $context );
 	}
 
 	public function get_labels_from_api( $label_URL, $expedition_number = '' ) {
+		if ( ! wms_is_pro_package() ) {
+			return ( new wms_free_label_proxy_client() )->get_label_pdf( 'mondial_relay', $expedition_number );
+		}
+
 		$formatted_label_url = $label_URL;
 		if ( ! empty( $expedition_number ) ) {
 			$formatted_label_url = $this->get_label_url_from_expedition( $expedition_number );
@@ -194,41 +183,61 @@ class mondial_relay_api_helper {
 		}
 
 		$mondial_relay_url = $formatted_label_url;
-		$fallback_label_url = $formatted_label_url;
-		$fallback_url_parts = wp_parse_url( $formatted_label_url );
-		if ( ! empty( $fallback_url_parts['host'] ) && ! empty( $fallback_url_parts['path'] ) ) {
-			$fallback_label_url = $fallback_url_parts['path'];
-			if ( ! empty( $fallback_url_parts['query'] ) ) {
-				$fallback_label_url .= '?' . $fallback_url_parts['query'];
-			}
-		}
-
-		$fallback_url = 'https://wcmultishipping.com/api/shipping_labels/download?label_url=' . urlencode( $fallback_label_url );
 
 		$response = wp_remote_get( $mondial_relay_url );
 		$http_code = wp_remote_retrieve_response_code( $response );
 		$pdf_body = wp_remote_retrieve_body( $response );
 
 		if ( 200 != $http_code ) {
-			wms_logger( sprintf( __( "Mondial Relay direct download failed (%s): %s. Trying fallback API...", 'wc-multishipping' ), $http_code, $pdf_body ) );
 
-			$wms_api_key = get_option( 'wms_api_key', '' );
-
-			$fallback_response = wp_remote_get( $fallback_url . '&wms_api_key=' . $wms_api_key );
-
-			$fallback_http_code = wp_remote_retrieve_response_code( $fallback_response );
-			$fallback_pdf_body = wp_remote_retrieve_body( $fallback_response );
-
-
-			if ( 200 != $fallback_http_code ) {
-				wms_logger( sprintf( __( "Mondial Relay fallback API also failed (%s): %s", 'wc-multishipping' ), $fallback_http_code, $fallback_pdf_body ) );
-				return false;
-			}
-			return $fallback_pdf_body;
+			wms_logger( sprintf( __( 'Mondial Relay direct download failed (HTTP %d).', 'wc-multishipping' ), (int) $http_code ) );
+			return false;
 		}
 		return $pdf_body;
 	}
 
+
+	public function get_label_error_message( $error_code, $provider_message = '', $validated_weight = null ) {
+		$error_code = is_int( $error_code ) || is_string( $error_code ) ? (string) $error_code : '999';
+		$provider_message = is_string( $provider_message ) ? $provider_message : '';
+
+		if ( in_array( $error_code, [ '20', '92' ], true ) ) {
+			$message = esc_html( __( 'Mondial Relay n’a pas pu créer l’étiquette.', 'wc-multishipping' ) );
+			if ( '20' === $error_code ) {
+				if ( is_int( $validated_weight ) && $validated_weight >= 15 && $validated_weight <= 9999999 ) {
+					$message .= '<br/>' . esc_html( sprintf( __( 'Le poids envoyé (%s g, emballage compris) a passé les contrôles de poids du module.', 'wc-multishipping' ), $validated_weight ) );
+				}
+				else {
+					$message .= '<br/>' . esc_html( __( 'Vérifiez le poids du colis, emballage compris, et l’unité de poids WooCommerce.', 'wc-multishipping' ) );
+				}
+				$message .= '<br/>' . esc_html( __( 'Ce refus peut aussi se produire lorsque les crédits du compte prépayé sont insuffisants.', 'wc-multishipping' ) );
+			}
+			else {
+				$message .= '<br/>' . esc_html( __( 'Ce refus peut être lié à un solde prépayé insuffisant ou à une incohérence entre le pays du destinataire et celui du Point Relais.', 'wc-multishipping' ) );
+			}
+
+			$message .= '<br/>' . sprintf(
+				esc_html( __( 'Vous utilisez un compte prépayé ? %s, rechargez-le si nécessaire, puis relancez la création de l’étiquette.', 'wc-multishipping' ) ),
+				'<a href="https://www.mondialrelay.fr/mon-profil-mondial-relay/compte-prepaye/" target="_blank" rel="noopener noreferrer">' . esc_html( __( 'Vérifiez votre solde Mondial Relay', 'wc-multishipping' ) ) . '</a>'
+			);
+			$message .= '<br/>' . esc_html( sprintf( __( 'Si votre solde est suffisant ou si vous payez sur facture, contactez Mondial Relay avec le code %s et le poids du colis pour vérifier les conditions de votre contrat.', 'wc-multishipping' ), $error_code ) );
+			$message .= '<br/>' . esc_html( sprintf( __( 'Réponse Mondial Relay : %1$s (STAT %2$s)', 'wc-multishipping' ), $this->get_error_message( $error_code ), $error_code ) );
+			if ( '' !== $provider_message ) {
+				$message .= ' — ' . esc_html( $provider_message );
+			}
+			return $message;
+		}
+
+		if ( '' !== $provider_message ) {
+			return esc_html( $provider_message );
+		}
+
+		$message = $this->get_error_message( $error_code );
+		if ( '' === $message ) {
+			$message = __( 'Mondial Relay did not return a valid response. Please try again.', 'wc-multishipping' );
+		}
+		return esc_html( $message );
+	}
 
 	public function get_error_message( $error_code ) {
 

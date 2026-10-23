@@ -10,6 +10,13 @@ function wms_table_exists()
     return ($wpdb->get_var("SHOW TABLES LIKE '$table_name'") == $table_name);
 }
 
+function wms_is_pro_package()
+{
+    $config_class = '\\WCMultiShipping\\inc\\admin\\classes\\config\\config_class';
+
+    return class_exists($config_class) && method_exists($config_class, 'is_license_valid');
+}
+
 function wms_load_object_list($query, $key = '', $offset = null, $limit = null)
 {
     global $wpdb;

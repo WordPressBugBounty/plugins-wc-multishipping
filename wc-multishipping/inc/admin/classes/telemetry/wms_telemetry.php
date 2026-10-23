@@ -15,7 +15,9 @@ class wms_telemetry {
 	const MAX_QUEUE_SIZE = 30;
 	const MAX_ATTEMPTS = 2;
 	const MAX_RETRY_PER_REQUEST = 1;
+	const PRO_GATE_SEEN_EVENT_RETENTION_DAYS = 35;
 	const HTTP_TIMEOUT = 1.5;
+	const PRO_PRICING_URL = 'https://www.wcmultishipping.com/fr/tarifs';
 
 	private static $is_flushing = false;
 
@@ -31,6 +33,8 @@ class wms_telemetry {
 		'shipping_rate_preview_result',
 		'shipping_rate_error_seen',
 		'plugin_settings_saved',
+		'pro_gate_viewed',
+		'pro_gate_clicked',
 	];
 
 	private static $allowed_properties = [
@@ -40,11 +44,67 @@ class wms_telemetry {
 		'error_category',
 		'configured_carriers_count',
 		'is_pro_known',
+		'gate_location',
+		'feature',
 	];
 
 	public static function register_hooks() {
 		add_action( 'admin_post_wms_save_telemetry_settings', [ __CLASS__, 'handle_save_settings' ] );
+		add_action( 'admin_post_wms_pro_upgrade', [ __CLASS__, 'handle_pro_upgrade' ] );
 		self::register_retry_hooks();
+	}
+
+	public static function get_pro_upgrade_url( $gate_location, $feature, $eligible_orders_count = 0 ) {
+		return add_query_arg(
+			[
+				'action' => 'wms_pro_upgrade',
+				'gate_location' => sanitize_key( $gate_location ),
+				'feature' => sanitize_key( $feature ),
+				'_wpnonce' => wp_create_nonce( 'wms_pro_upgrade' ),
+			],
+			admin_url( 'admin-post.php' )
+		);
+	}
+
+	public static function track_pro_gate_view( $gate_location, $feature, $eligible_orders_count = 0 ) {
+		$properties = self::get_pro_gate_properties( $gate_location, $feature );
+		self::track_once(
+			'pro_gate_viewed',
+			implode( '_', [ $properties['gate_location'], $properties['feature'], gmdate( 'Ymd' ) ] ),
+			$properties
+		);
+	}
+
+	public static function handle_pro_upgrade() {
+		if ( ! current_user_can( 'manage_woocommerce' ) && ! current_user_can( 'edit_shop_orders' ) ) {
+			wp_die( esc_html__( 'You are not allowed to manage WCMultiShipping settings.', 'wc-multishipping' ) );
+		}
+
+		check_admin_referer( 'wms_pro_upgrade' );
+
+		$gate_location = sanitize_key( wp_unslash( $_GET['gate_location'] ?? '' ) );
+		$feature = sanitize_key( wp_unslash( $_GET['feature'] ?? '' ) );
+
+		self::track( 'pro_gate_clicked', self::get_pro_gate_properties( $gate_location, $feature ) );
+
+		$destination = add_query_arg(
+			[
+				'utm_source' => 'wms_plugin',
+				'utm_campaign' => 'go_pro',
+				'utm_medium' => $gate_location ?: 'unknown_gate',
+			],
+			self::PRO_PRICING_URL
+		);
+
+		wp_redirect( esc_url_raw( $destination ) );
+		exit;
+	}
+
+	private static function get_pro_gate_properties( $gate_location, $feature ) {
+		return [
+			'gate_location' => sanitize_key( $gate_location ),
+			'feature' => sanitize_key( $feature ),
+		];
 	}
 
 	public static function register_retry_hooks() {
@@ -99,8 +159,13 @@ class wms_telemetry {
 			$seen = [];
 		}
 
+		$stored_seen = $seen;
+		$seen = self::prune_seen_events( $seen );
 		$key = sanitize_key( $event . '_' . $dedupe_key );
 		if ( isset( $seen[ $key ] ) ) {
+			if ( $seen !== $stored_seen ) {
+				update_option( self::OPTION_SEEN_EVENTS, $seen, false );
+			}
 			return;
 		}
 
@@ -108,6 +173,21 @@ class wms_telemetry {
 		update_option( self::OPTION_SEEN_EVENTS, $seen, false );
 
 		self::track( $event, $properties );
+	}
+
+	private static function prune_seen_events( $seen ) {
+		$cutoff = gmdate( 'Ymd', strtotime( '-' . self::PRO_GATE_SEEN_EVENT_RETENTION_DAYS . ' days' ) );
+
+		foreach ( $seen as $key => $timestamp ) {
+			if (
+				preg_match( '/^pro_gate_viewed_.+_(\d{8})$/', (string) $key, $matches )
+				&& $matches[1] < $cutoff
+			) {
+				unset( $seen[ $key ] );
+			}
+		}
+
+		return $seen;
 	}
 
 	public static function track( $event, $properties = [] ) {
@@ -200,6 +280,7 @@ class wms_telemetry {
 		$payload = is_array( $payload ) ? $payload : [];
 
 		unset( $payload['license_key'] );
+		$payload['properties'] = self::sanitize_properties( $payload['properties'] ?? [] );
 
 		return $payload;
 	}

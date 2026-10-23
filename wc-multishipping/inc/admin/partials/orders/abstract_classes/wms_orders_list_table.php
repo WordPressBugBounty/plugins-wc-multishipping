@@ -2,6 +2,9 @@
 
 namespace WCMultiShipping\inc\admin\partials\orders\abstract_classes;
 
+use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
+
 
 if ( ! class_exists( 'WP_List_Table' ) ) {
 	require_once ABSPATH . 'wp-admin/includes/class-wp-list-table.php';
@@ -20,6 +23,7 @@ class wms_orders_list_table extends \WP_List_Table {
 
 	public $helper_class;
 	protected $order_list_actions_displayed = false;
+	protected $eligible_order_count = 0;
 
 	protected function column_default( $item, $column_name ) {
 		return $item[ $column_name ];
@@ -64,6 +68,9 @@ class wms_orders_list_table extends \WP_List_Table {
 		$this->_column_headers = [ $columns, $hidden, $sortable ];
 		$this->items = $this->get_data( $current_page, $per_page, $args, $filters );
 		$total_order = $order_class::count_all_orders();
+		if ( $this->should_count_label_eligible_orders() ) {
+			$this->eligible_order_count = max( 0, (int) $order_class::count_label_eligible_orders( $filters ) );
+		}
 
 		$this->set_pagination_args( [ 
 			'total_items' => $total_order,
@@ -109,6 +116,14 @@ class wms_orders_list_table extends \WP_List_Table {
 		return ! $this->has_valid_pro_license();
 	}
 
+	protected function supports_free_label_generation() {
+		return false;
+	}
+
+	protected function should_count_label_eligible_orders() {
+		return ! wms_is_pro_package() && $this->supports_free_label_generation() && $this->should_display_upgrade_action();
+	}
+
 	protected function has_valid_pro_license() {
 		$license = $this->get_pro_license_status();
 
@@ -142,11 +157,9 @@ class wms_orders_list_table extends \WP_List_Table {
 			return;
 		}
 		?>
-		<div style="display: inline-block;">
-			<a class="button button-primary" href="<?php echo esc_url( $notice_url ); ?>" target="_blank" rel="noopener noreferrer">
-				<?php echo esc_html( $this->get_external_label_management_button_label() ); ?>
-			</a>
-		</div>
+		<a class="button button-primary" href="<?php echo esc_url( $notice_url ); ?>" target="_blank" rel="noopener noreferrer">
+			<?php echo esc_html( $this->get_external_label_management_button_label() ); ?>
+		</a>
 		<?php
 	}
 
@@ -157,20 +170,84 @@ class wms_orders_list_table extends \WP_List_Table {
 
 		$this->order_list_actions_displayed = true;
 
-		echo '<div style="display: inline-block;">';
-		echo '<a href="' . admin_url( 'admin.php?page=wc-settings&tab=email' ) . '" target="_blank" class="button">' . esc_html__( 'Edit tracking notification email', 'wc-multishipping' ) . '</a>';
-		echo '</div>';
-		echo '<div style="display: inline-block;">';
+		echo '<a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=email' ) ) . '" target="_blank" class="button">' . esc_html__( 'Edit tracking notification email', 'wc-multishipping' ) . '</a>';
 		echo '<a href="https://www.wcmultishipping.com/contact?utm_source=wms_plugin&utm_campaign=contact&utm_medium=wms_listing_button" target="_blank" class="button">' . esc_html__( 'Get help from support', 'wc-multishipping' ) . '</a>';
-		echo '</div>';
-		echo '<div style="display: inline-block;">';
 		echo '<a href="https://www.wcmultishipping.com/fr/docs?utm_source=wms_plugin&utm_campaign=check_doc&utm_medium=wms_listing_button" target="_blank" class="button">' . esc_html__( 'Check documentation', 'wc-multishipping' ) . '</a>';
-		echo '</div>';
 		if ( $this->should_display_upgrade_action() ) {
-			echo '<div style="display: inline-block;">';
-			echo '<a href="https://www.wcmultishipping.com/fr/tarifs?utm_source=wms_plugin&utm_campaign=go_pro&utm_medium=wms_listing_button" target="_blank" class="button">' . esc_html__( 'Upgrade to Pro version', 'wc-multishipping' ) . '</a>';
-			echo '</div>';
+			$this->display_label_upgrade_gate();
 		}
+	}
+
+	protected function display_label_upgrade_gate() {
+		if ( ! $this->supports_free_label_generation() ) {
+			$this->display_pro_only_upgrade_gate();
+			return;
+		}
+
+		$count = $this->eligible_order_count;
+		$remaining = ( new wms_free_label_proxy_client() )->get_remaining();
+		wms_telemetry::track_pro_gate_view( 'orders_list', 'bulk_labels', $count );
+		$upgrade_url = wms_telemetry::get_pro_upgrade_url( 'orders_list', 'bulk_labels', $count );
+		?>
+		<div class="wms-pro-gate wms-pro-gate--orders <?php echo $remaining > 0 ? 'is-available' : 'is-exhausted'; ?>">
+			<div class="wms-pro-gate__content">
+				<div class="wms-pro-gate__heading">
+					<strong>
+						<?php if ( $remaining > 0 ) : ?>
+							<?php echo esc_html( sprintf( _n( '%d essai gratuit pour expédier directement depuis votre site', '%d essais gratuits pour expédier directement depuis votre site', $remaining, 'wc-multishipping' ), $remaining ) ); ?>
+						<?php else : ?>
+							<?php esc_html_e( 'Ne perdez plus de temps à créer vos étiquettes.', 'wc-multishipping' ); ?>
+						<?php endif; ?>
+					</strong>
+					<span class="wms-pro-gate__status" role="status">
+						<?php if ( $remaining > 0 ) : ?>
+							<?php echo esc_html( sprintf( __( '%d / 3 disponibles', 'wc-multishipping' ), $remaining ) ); ?>
+						<?php else : ?>
+							<?php esc_html_e( 'Quota épuisé', 'wc-multishipping' ); ?>
+						<?php endif; ?>
+					</span>
+				</div>
+				<?php if ( $remaining > 0 ) : ?>
+					<span><?php esc_html_e( 'Testez la création complète d’une étiquette depuis WooCommerce. Chaque étiquette générée consomme 1 crédit ; une erreur du transporteur ne décompte rien.', 'wc-multishipping' ); ?></span>
+					<span><?php esc_html_e( 'Pour tous vos prochains envois, créez, imprimez et téléchargez vos étiquettes Mondial Relay et Chronopost directement dans WooCommerce, sans limite, grâce à la version PRO.', 'wc-multishipping' ); ?></span>
+				<?php else : ?>
+					<span><?php esc_html_e( 'Avec la version PRO, vos étiquettes Mondial Relay et Chronopost sont créées directement dans WooCommerce, sans ressaisie ni manipulation de PDF.', 'wc-multishipping' ); ?></span>
+				<?php endif; ?>
+			</div>
+			<a href="<?php echo esc_url( $upgrade_url ); ?>" class="button button-primary">
+				<?php esc_html_e( 'Gagner du temps avec la version PRO', 'wc-multishipping' ); ?>
+			</a>
+		</div>
+		<?php
+	}
+
+	protected function display_pro_only_upgrade_gate() {
+		$count = $this->eligible_order_count;
+		$estimated_minutes_saved = $count * 5;
+		$estimated_time_saved = $estimated_minutes_saved >= 60
+			? sprintf( __( '~%1$d h %2$02d min', 'wc-multishipping' ), (int) floor( $estimated_minutes_saved / 60 ), $estimated_minutes_saved % 60 )
+			: sprintf( __( '~%d min', 'wc-multishipping' ), $estimated_minutes_saved );
+		wms_telemetry::track_pro_gate_view( 'orders_list', 'bulk_labels', $count );
+		$upgrade_url = wms_telemetry::get_pro_upgrade_url( 'orders_list', 'bulk_labels', $count );
+		?>
+		<div class="wms-pro-gate wms-pro-gate--orders">
+			<div class="wms-pro-gate__content">
+				<strong>
+					<?php
+					echo esc_html(
+						$count > 0
+							? sprintf( __( 'Save %1$s across these %2$d %3$s labels', 'wc-multishipping' ), $estimated_time_saved, $count, static::SHIPPING_PROVIDER_NAME )
+							: sprintf( __( 'Automate your %s labels', 'wc-multishipping' ), static::SHIPPING_PROVIDER_NAME )
+					);
+					?>
+				</strong>
+				<span><?php esc_html_e( 'Estimate: 5 min per label to re-enter the order, generate the label, and retrieve the PDF. The PRO version does it directly in WooCommerce.', 'wc-multishipping' ); ?></span>
+			</div>
+			<a href="<?php echo esc_url( $upgrade_url ); ?>" class="button button-primary">
+				<?php echo esc_html( $count > 0 ? sprintf( _n( 'Automate this label', 'Automate these %d labels', $count, 'wc-multishipping' ), $count ) : __( 'Discover the PRO version', 'wc-multishipping' ) ); ?>
+			</a>
+		</div>
+		<?php
 	}
 
 	function display_table() {
@@ -190,7 +267,7 @@ class wms_orders_list_table extends \WP_List_Table {
 
 			wms_display_messages( true );
 
-			echo '<div class="wms-orders-list-actions" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 22px 0 18px;">';
+			echo '<div class="wms-orders-list-actions">';
 			$this->display_external_label_management_notice();
 			$this->display_order_list_actions();
 			echo '</div>';
@@ -425,14 +502,23 @@ class wms_orders_list_table extends \WP_List_Table {
 		}
 
 		foreach ( $order_ids as $one_order_id ) {
+			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1 ) {
+				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les commandes restantes n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
+				break;
+			}
+
 			$order = wc_get_order( $one_order_id );
 
 			$helper_class = $this->helper_class;
 			$order_class = $helper_class->get_order_class();
+			$free_error_count_before = wms_get_enqueued_message_count( 'error' );
 
 			if ( $order_class::register_parcels_labels( $order, $return = false ) ) {
 				wms_enqueue_message( sprintf( __( 'Outward labels for order n°%s successfully generated.', 'wc-multishipping' ), $one_order_id ), 'success' );
 			} else
+				if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && wms_get_enqueued_message_count( 'error' ) > $free_error_count_before ) {
+					continue;
+				} else
 				wms_enqueue_message( sprintf( __( 'Error while generating outward labels for order n°%s.', 'wc-multishipping' ), $one_order_id ), 'error' );
 		}
 	}
@@ -447,14 +533,23 @@ class wms_orders_list_table extends \WP_List_Table {
 			return;
 
 		foreach ( $order_ids as $one_order_id ) {
+			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1 ) {
+				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les commandes restantes n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
+				break;
+			}
+
 			$order = wc_get_order( $one_order_id );
 
 			$helper_class = $this->helper_class;
 			$order_class = $helper_class->get_order_class();
+			$free_error_count_before = wms_get_enqueued_message_count( 'error' );
 
 			if ( $order_class::register_parcels_labels( $order, $return = true ) ) {
 				wms_enqueue_message( sprintf( __( 'Inward labels for order n°%s successfully generated.', 'wc-multishipping' ), $one_order_id ), 'success' );
 			} else
+				if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && wms_get_enqueued_message_count( 'error' ) > $free_error_count_before ) {
+					continue;
+				} else
 				wms_enqueue_message( sprintf( __( 'Error while generating inward labels for order n°%s.', 'wc-multishipping' ), $one_order_id ), 'error' );
 		}
 	}

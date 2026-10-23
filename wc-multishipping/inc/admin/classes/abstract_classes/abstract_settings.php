@@ -44,7 +44,7 @@ abstract class abstract_settings
         if (!current_user_can('administrator')) exit;
         $file = wms_get_current_log();
 
-        if (!file_exists($file)) {
+        if (!$file || !is_file($file)) {
             wp_send_json(
                 [
                     'error'   => true,

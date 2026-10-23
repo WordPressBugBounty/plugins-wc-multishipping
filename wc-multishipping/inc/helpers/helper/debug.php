@@ -79,6 +79,12 @@ function wms_clear_shipping_debug_messages() {
 	delete_transient( $transient_key );
 }
 
+function wms_format_shipping_weight_for_display( $weight, $weight_unit ) {
+	$decimals = 'kg' === strtolower( (string) $weight_unit ) ? 3 : 2;
+
+	return number_format( (float) $weight, $decimals );
+}
+
 function wms_display_shipping_debug_message( $debug_data ) {
 	if ( ! current_user_can( 'manage_woocommerce' ) ) {
 		return;
@@ -131,7 +137,7 @@ function wms_display_shipping_debug_message( $debug_data ) {
 			}
 		} else {
 			if ( $pricing_condition === 'weight' ) {
-				echo sprintf( __( 'Cart weight (%1$s %2$s) does not match any configured weight range.', 'wc-multishipping' ), number_format( $total_weight, 2 ), esc_html( $weight_unit ) );
+				echo sprintf( __( 'Cart weight (%1$s %2$s) does not match any configured weight range.', 'wc-multishipping' ), wms_format_shipping_weight_for_display( $total_weight, $weight_unit ), esc_html( $weight_unit ) );
 			} else {
 				echo sprintf( __( 'Cart total (%1$s) does not match any configured price range.', 'wc-multishipping' ), wc_price( $total_price ) );
 			}
@@ -147,7 +153,7 @@ function wms_display_shipping_debug_message( $debug_data ) {
 	
 	echo '<div style="background: #fff; padding: 8px; border-radius: 3px; margin: 8px 0; font-size: 11px;">';
 	echo '<strong>' . __( 'Cart Details:', 'wc-multishipping' ) . '</strong><br>';
-	echo '• ' . sprintf( __( 'Total Weight: %1$s %2$s', 'wc-multishipping' ), '<strong>' . number_format( $total_weight, 2 ) . '</strong>', esc_html( $weight_unit ) ) . '<br>';
+	echo '• ' . sprintf( __( 'Total Weight: %1$s %2$s', 'wc-multishipping' ), '<strong>' . wms_format_shipping_weight_for_display( $total_weight, $weight_unit ) . '</strong>', esc_html( $weight_unit ) ) . '<br>';
 	echo '• ' . sprintf( __( 'Total Amount: %s', 'wc-multishipping' ), '<strong>' . wc_price( $total_price ) . '</strong>' ) . '<br>';
 	echo '• ' . sprintf( __( 'Pricing Condition: %s', 'wc-multishipping' ), '<strong>' . ( $pricing_condition === 'weight' ? __( 'Weight', 'wc-multishipping' ) : __( 'Cart Amount', 'wc-multishipping' ) ) . '</strong>' );
 	echo '</div>';

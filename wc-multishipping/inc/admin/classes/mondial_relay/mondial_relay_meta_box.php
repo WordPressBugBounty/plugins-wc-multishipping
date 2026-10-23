@@ -25,6 +25,8 @@ class mondial_relay_meta_box extends abstract_meta_box {
 		if ( ! array_key_exists( $this->shipping_method_id, mondial_relay_order::AVAILABLE_SHIPPING_METHODS ) )
 			return;
 
+		mondial_relay_helper::ensure_label_table();
+
 		wp_register_script( 'wms_meta_box', WMS_ADMIN_JS_URL . 'wms_meta_box.js?t=' . time(), [ 'jquery' ] );
 		wp_localize_script( 'wms_meta_box', 'wmsajaxurl', admin_url( 'admin-ajax.php' ) );
 		wp_enqueue_script( 'wms_meta_box' );
@@ -45,6 +47,8 @@ class mondial_relay_meta_box extends abstract_meta_box {
 			<?php $this->display_parcel_information(); ?>
 
 			<?php $this->display_generate_outward_label_button(); ?>
+
+			<?php $this->display_generate_inward_label_button(); ?>
 
 			<?php $this->display_hidden_inputs(); ?>
 

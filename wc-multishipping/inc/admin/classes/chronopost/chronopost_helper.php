@@ -21,11 +21,18 @@ class chronopost_helper extends abstract_helper {
 		new chronopost_settings();
 	}
 
+	public static function ensure_label_table() {
+		if ( is_admin() && ! wms_table_exists() ) {
+			\WCMultiShipping\inc\admin\classes\update_class::create_wms_db();
+		}
+	}
+
 	public static function is_shipping_method_enabled() {
 		return 'yes' === get_option( 'wms_chronopost_enable', 'yes' );
 	}
 
 	public function display_order_tables_chronopost() {
+		static::ensure_label_table();
 		$orders_table = new chronopost_orders_list_table();
 		$orders_table->helper_class = $this;
 

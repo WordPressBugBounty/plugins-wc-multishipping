@@ -204,7 +204,7 @@ abstract class abstract_shipping extends \WC_Shipping_Method {
 			'total_weight' => $params['total_weight'],
 			'total_price' => $params['total_price'],
 			'pricing_condition' => $params['pricing_condition'],
-			'weight_unit' => get_option( 'woocommerce_weight_unit' ),
+			'weight_unit' => $params['weight_unit'] ?? get_option( 'woocommerce_weight_unit' ),
 			'rates' => $params['rates'],
 			'reason' => $params['reason'],
 			'carrier_name' => $params['carrier_name']

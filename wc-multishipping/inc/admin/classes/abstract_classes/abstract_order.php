@@ -3,6 +3,7 @@
 namespace WCMultiShipping\inc\admin\classes\abstract_classes;
 
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
 
 abstract class abstract_order {
 	const PICKUP_INFO_META_KEY = '';
@@ -96,40 +97,75 @@ abstract class abstract_order {
 	}
 
 	public static function count_all_orders() {
+		$order_query = new static();
+
+		return $order_query->count_orders();
+	}
+
+	public static function count_label_eligible_orders( $filters = [] ) {
+		$terminal_statuses = [
+			'wc-completed',
+			'wc-cancelled',
+			'wc-refunded',
+			'wc-failed',
+			'wc-checkout-draft',
+			static::WC_WMS_READY_TO_SHIP,
+			static::WC_WMS_TRANSIT,
+			static::WC_WMS_DELIVERED,
+			static::WC_WMS_ANOMALY,
+		];
+		$eligible_statuses = array_values( array_diff( array_keys( wc_get_order_statuses() ), $terminal_statuses ) );
+		$requested_statuses = array_values( array_filter( (array) ( $filters['woo_status'] ?? [] ) ) );
+
+		if ( ! empty( $requested_statuses ) ) {
+			$eligible_statuses = array_values( array_intersect( $eligible_statuses, $requested_statuses ) );
+			if ( empty( $eligible_statuses ) ) {
+				return 0;
+			}
+		}
+
+		$filters['woo_status'] = $eligible_statuses;
+		$order_query = new static();
+		$order_query->exclude_orders_with_outward_labels();
+
+		return $order_query->count_orders( $filters );
+	}
+
+	private function exclude_orders_with_outward_labels() {
 		global $wpdb;
 
-		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+		$is_hpos = OrderUtil::custom_orders_table_usage_is_enabled();
+		$meta_table = $is_hpos ? "{$wpdb->prefix}wc_orders_meta" : "{$wpdb->prefix}postmeta";
+		$order_id_column = $is_hpos ? 'order_id' : 'post_id';
+		$shipment_meta_key = '_wms_' . static::SHIPPING_PROVIDER_ID . '_shipment_data';
+		$non_empty_outward_parcels_pattern = 's:20:"_wms_outward_parcels";a:[0-9]+:\\{[^{}]*s:12:"_wms_parcels";a:[1-9][0-9]*:\\{';
 
-			$query = "SELECT COUNT(DISTINCT {$wpdb->prefix}woocommerce_order_items.order_id) AS nb
-                    FROM {$wpdb->prefix}wc_orders
-                    
-                    JOIN {$wpdb->prefix}woocommerce_order_items
-                    ON {$wpdb->prefix}wc_orders.id = {$wpdb->prefix}woocommerce_order_items.order_id
-                    
-                    JOIN {$wpdb->prefix}woocommerce_order_itemmeta
-                    ON {$wpdb->prefix}woocommerce_order_itemmeta.order_item_id = {$wpdb->prefix}woocommerce_order_items.order_item_id
-                    
-                    WHERE ({$wpdb->prefix}woocommerce_order_itemmeta.meta_key = 'method_id'
-                    AND {$wpdb->prefix}woocommerce_order_itemmeta.meta_value IN " . self::get_shipping_method_sql_condition() . ")
-                    AND ({$wpdb->prefix}wc_orders.status <> 'trash'
-                    AND {$wpdb->prefix}wc_orders.status <> 'auto-draft')";
-		} else {
+		$this->where[] = $wpdb->prepare(
+			"NOT EXISTS (
+				SELECT 1
+				FROM {$meta_table} AS wms_label_meta
+				WHERE wms_label_meta.{$order_id_column} = {$wpdb->prefix}woocommerce_order_items.order_id
+				AND wms_label_meta.meta_key = %s
+				AND wms_label_meta.meta_value REGEXP %s
+			)",
+			$shipment_meta_key,
+			$non_empty_outward_parcels_pattern
+		);
+	}
 
-			$query = "SELECT COUNT(DISTINCT {$wpdb->prefix}woocommerce_order_items.order_id) AS nb
-                    FROM {$wpdb->prefix}posts
-                    
-                    JOIN {$wpdb->prefix}woocommerce_order_items
-                    ON {$wpdb->prefix}posts.ID = {$wpdb->prefix}woocommerce_order_items.order_id
-                    
-                    JOIN {$wpdb->prefix}woocommerce_order_itemmeta
-                    ON {$wpdb->prefix}woocommerce_order_itemmeta.order_item_id = {$wpdb->prefix}woocommerce_order_items.order_item_id
-                    
-                    WHERE ({$wpdb->prefix}posts.post_type = 'shop_order' OR {$wpdb->prefix}posts.post_type = 'shop_order_placehold') 
-                    AND ({$wpdb->prefix}woocommerce_order_itemmeta.meta_key = 'method_id'
-                    AND {$wpdb->prefix}woocommerce_order_itemmeta.meta_value IN " . self::get_shipping_method_sql_condition() . ")
-                    AND ({$wpdb->prefix}posts.post_status <> 'trash'
-                    AND {$wpdb->prefix}posts.post_status <> 'auto-draft')";
+	private function count_orders( $filters = [] ) {
+		global $wpdb;
+
+		$additional_where_conditions = $this->add_where_conditions( $filters );
+		$where = $this->where;
+		if ( ! empty( $additional_where_conditions ) ) {
+			$where = array_merge( $additional_where_conditions, $where );
 		}
+
+		$query = "SELECT COUNT(DISTINCT {$wpdb->prefix}woocommerce_order_items.order_id) AS nb";
+		$query .= " FROM $this->from ";
+		$query .= implode( ' ', $this->get_count_joins( $filters ) );
+		$query .= ' WHERE ' . implode( ' AND ', $where );
 
 		$result = $wpdb->get_row( $query );
 
@@ -138,6 +174,22 @@ abstract class abstract_order {
 		}
 
 		return 0;
+	}
+
+	private function get_count_joins( $filters ) {
+		$requires_address_join = ! empty( $filters['search'] ) || ! empty( $filters['shipping_country'] );
+		if ( $requires_address_join ) {
+			return $this->join;
+		}
+
+		global $wpdb;
+		$joins = $this->join;
+		$unused_join = OrderUtil::custom_orders_table_usage_is_enabled()
+			? "{$wpdb->prefix}wc_orders_addresses"
+			: "{$wpdb->prefix}postmeta";
+		unset( $joins[ $unused_join ] );
+
+		return $joins;
 	}
 
 
@@ -452,6 +504,10 @@ abstract class abstract_order {
 			return false;
 		if ( ! $parcel_class::store_parcel_labels_from_order( $order, $is_return_order ) )
 			return false;
+
+		if ( ! wms_is_pro_package() ) {
+			( new wms_free_label_proxy_client() )->clear_label_pdfs();
+		}
 
 		wms_enqueue_message( __( 'Label successfully generated', 'wc-multishipping' ) );
 

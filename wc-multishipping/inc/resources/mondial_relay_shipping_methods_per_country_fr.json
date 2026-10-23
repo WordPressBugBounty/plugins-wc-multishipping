@@ -7,7 +7,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": true,
-                "mondial_relay_domicile_2_livreurs": true,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             }
@@ -21,7 +20,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             },
@@ -30,7 +28,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             },
@@ -39,7 +36,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             },
@@ -48,7 +44,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             }
@@ -59,7 +54,6 @@
         "countries": {
             "AT": {
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true
             },
             "DK": {},
@@ -68,7 +62,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true,
                 "mondial_relay_colis_drive": true
             },
@@ -81,7 +74,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true
             },
             "PT": {
@@ -89,7 +81,6 @@
                 "mondial_relay_lockers": true,
                 "mondial_relay_point_relais_lockers": true,
                 "mondial_relay_domicile_1_livreur": false,
-                "mondial_relay_domicile_2_livreurs": false,
                 "mondial_relay_domicile_inf_30": true
             },
             "SE": {}
@@ -106,7 +97,13 @@
             "LT": {},
             "LV": {},
             "MT": {},
-            "PL": {},
+            "PL": {
+                "mondial_relay_point_relais": true,
+                "mondial_relay_lockers": true,
+                "mondial_relay_point_relais_lockers": true,
+                "mondial_relay_domicile_1_livreur": false,
+                "mondial_relay_domicile_inf_30": true
+            },
             "RO": {},
             "SI": {},
             "SK": {}

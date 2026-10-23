@@ -2,6 +2,7 @@
 
 namespace WCMultiShipping\inc\admin\classes\customer;
 
+use WCMultiShipping\inc\admin\classes\config\wms_onboarding;
 use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
 
 defined( 'ABSPATH' ) || die( 'Restricted Access' );
@@ -61,10 +62,18 @@ class wms_customer_registration {
 			wp_die( __( 'Permissions insuffisantes', 'wc-multishipping' ) );
 		}
 
+		$is_existing_setup_activation = isset( $_POST['wms_existing_setup'] )
+			&& '1' === sanitize_key( wp_unslash( $_POST['wms_existing_setup'] ) )
+			&& wms_onboarding::has_existing_setup();
+
 		$email = isset( $_POST['wms_email'] ) ? sanitize_email( $_POST['wms_email'] ) : '';
 		if ( empty( $email ) || ! is_email( $email ) ) {
 			wms_enqueue_message( __( 'Enter a valid email address before continuing the onboarding.', 'wc-multishipping' ), 'error' );
-			wp_safe_redirect( admin_url( 'admin.php?page=wc-multishipping&view=wizard&step=activation&email_required=1' ) );
+			$redirect_url = admin_url( 'admin.php?page=wc-multishipping&view=wizard&step=activation&email_required=1' );
+			if ( $is_existing_setup_activation ) {
+				$redirect_url = add_query_arg( 'existing_setup', '1', $redirect_url );
+			}
+			wp_safe_redirect( $redirect_url );
 			exit;
 		}
 
@@ -75,7 +84,11 @@ class wms_customer_registration {
 
 		update_option( self::OPTION_INSTALLATION_REGISTERED, true );
 
-		wp_safe_redirect( admin_url( 'admin.php?page=wc-multishipping&view=wizard&step=carriers' ) );
+		$redirect_url = $is_existing_setup_activation
+			? admin_url( 'admin.php?page=wc-multishipping&view=dashboard' )
+			: admin_url( 'admin.php?page=wc-multishipping&view=wizard&step=carriers' );
+
+		wp_safe_redirect( $redirect_url );
 		exit;
 	}
 

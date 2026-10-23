@@ -21,12 +21,35 @@
   // Private state (no global pollution)
   const state = {
     modal: null,
+    widgetRoot: null,
     loader: null,
     markers: [],
     map: null,
     listingContainer: null,
     isInitialized: false,
+    requestGeneration: 0,
+    saveGeneration: 0,
+    saveInProgress: false,
   };
+
+  /**
+   * Find a field in the widget that opened the modal, then in its admin area.
+   */
+  function getWidgetElement(selector) {
+    const adminArea = state.widgetRoot?.closest(
+      ".wms_order_available_shipping_methods"
+    );
+
+    return (
+      state.widgetRoot?.querySelector(selector) ||
+      adminArea?.querySelector(selector) ||
+      document.querySelector(selector)
+    );
+  }
+
+  function getWidgetValue(selector) {
+    return getWidgetElement(selector)?.value || "";
+  }
 
   /**
    * Validate address data before making AJAX request
@@ -261,6 +284,14 @@
       return blockSelected;
     }
 
+    // Try admin order screen (WMS custom shipping methods radios)
+    const adminSelected = state.widgetRoot
+      ?.closest(".wms_order_select_method")
+      ?.querySelector('input[name="wms_shipping_method_to_select"]:checked');
+    if (adminSelected) {
+      return adminSelected.value;
+    }
+
     // Try traditional checkout, including WooCommerce's single-method hidden input.
     const traditionalSelected =
       document.querySelector('input[name^="shipping_method"]:checked') ||
@@ -276,9 +307,15 @@
    * Fetch pickup points via AJAX
    */
   function fetchPickupPoints() {
+    const requestContext = {
+      generation: ++state.requestGeneration,
+      modal: state.modal,
+      widgetRoot: state.widgetRoot,
+    };
     const address = getAddressFromModal();
 
     if (!address) {
+      hideLoader();
       showError(__("Impossible de récupérer l'adresse", "wc-multishipping"));
       return Promise.reject("No address");
     }
@@ -286,6 +323,7 @@
     // Validate address
     const validation = validateAddress(address);
     if (!validation.isValid) {
+      hideLoader();
       showError(validation.errors.join("<br>"));
       return Promise.reject(validation.errors);
     }
@@ -293,8 +331,8 @@
     showLoader();
     clearMarkers();
 
-    const wmsNonce = $("#wms_nonce").val();
-    const shippingProvider = $("#wms_shipping_provider").val();
+    const wmsNonce = getWidgetValue("#wms_nonce");
+    const shippingProvider = getWidgetValue("#wms_shipping_provider");
 
     // Get selected shipping method ID for specific method handling
     const selectedShippingMethod = getSelectedShippingMethod();
@@ -309,10 +347,27 @@
       wms_nonce: wmsNonce,
     };
 
+    const isCurrentRequest = () =>
+      requestContext.generation === state.requestGeneration &&
+      requestContext.modal === state.modal &&
+      requestContext.widgetRoot === state.widgetRoot;
+
     return $.get(WMS.ajaxurl, data)
-      .done(handlePickupPointsResponse)
-      .fail(handleAjaxError)
-      .always(hideLoader);
+      .done((response) => {
+        if (isCurrentRequest()) {
+          handlePickupPointsResponse(response);
+        }
+      })
+      .fail((xhr, status, error) => {
+        if (isCurrentRequest()) {
+          handleAjaxError(xhr, status, error);
+        }
+      })
+      .always(() => {
+        if (isCurrentRequest()) {
+          hideLoader();
+        }
+      });
   }
 
   /**
@@ -557,6 +612,10 @@
   function handleShipHereClick(e) {
     e.stopPropagation();
 
+    if (state.saveInProgress) {
+      return;
+    }
+
     const button = e.currentTarget;
     const pickupId = button.getAttribute("data-pickup-id");
     let closestPickup = button.closest(".wms_pickup_modal_listing_one");
@@ -619,10 +678,30 @@
    * Save pickup selection via AJAX
    */
   function savePickupSelection(pickupInfo) {
-    const shippingProvider = $("#wms_shipping_provider").val();
-    const wmsNonce = $("#wms_nonce").val();
-    const errorDiv = $("#wms_ajax_error");
-    const pickupDescDiv = $("#wms_pickup_selected");
+    // Keep this lock until jQuery reports completion; a client-side timeout could
+    // allow two server-side session writes to race and persist the wrong pickup.
+    if (state.saveInProgress) {
+      return;
+    }
+
+    state.saveInProgress = true;
+    const saveContext = {
+      generation: ++state.saveGeneration,
+      widgetRoot: state.widgetRoot,
+      modal: state.modal,
+      shippingProvider: getWidgetValue("#wms_shipping_provider"),
+      wmsNonce: getWidgetValue("#wms_nonce"),
+      errorElement: getWidgetElement("#wms_ajax_error"),
+      pickupDescElement: getWidgetElement("#wms_pickup_selected"),
+      pickupPointElement: getWidgetElement("#wms_pickup_point"),
+      pickupInfoElement: getWidgetElement("#wms_pickup_info"),
+    };
+    const isCurrentSave = () =>
+      saveContext.generation === state.saveGeneration &&
+      saveContext.widgetRoot === state.widgetRoot &&
+      saveContext.modal === state.modal;
+    const errorDiv = $(saveContext.errorElement);
+    const pickupDescDiv = $(saveContext.pickupDescElement);
 
     $.ajax({
       url: WMS.ajaxurl,
@@ -636,16 +715,22 @@
         pickup_zipcode: pickupInfo.zipcode,
         pickup_city: pickupInfo.city,
         pickup_country: pickupInfo.country,
-        pickup_provider: shippingProvider,
-        wms_nonce: wmsNonce,
+        pickup_provider: saveContext.shippingProvider,
+        wms_nonce: saveContext.wmsNonce,
       },
       beforeSend: function () {
         errorDiv.hide();
       },
       success: function (response) {
+        if (!isCurrentSave()) {
+          return;
+        }
+
         if (response.error === false) {
           // Update hidden input
-          $("#wms_pickup_point").val(pickupInfo.id).trigger("change");
+          $(saveContext.pickupPointElement)
+            .val(pickupInfo.id)
+            .trigger("change");
 
           // Update display
           const displayInfo = [
@@ -658,10 +743,12 @@
           pickupDescDiv.html(
             "<div>" + displayInfo.join("</div><div>") + "</div>"
           );
-          $("#wms_pickup_info").val(JSON.stringify(displayInfo));
+          $(saveContext.pickupInfoElement).val(
+            JSON.stringify(displayInfo)
+          );
 
           // Close modal
-          state.modal.querySelector(".modal-close")?.click();
+          saveContext.modal.querySelector(".modal-close")?.click();
 
           // Update WooCommerce Blocks display
           $(".wc-block-components-shipping-address").each(function () {
@@ -681,9 +768,18 @@
         }
       },
       error: function (xhr, status, error) {
+        if (!isCurrentSave()) {
+          return;
+        }
+
         console.error("WMS: Save error", { xhr, status, error });
         errorDiv.html(__("Erreur de connexion", "wc-multishipping"));
         errorDiv.show();
+      },
+      complete: function () {
+        if (saveContext.generation === state.saveGeneration) {
+          state.saveInProgress = false;
+        }
       },
     });
   }
@@ -761,6 +857,15 @@
 
     button.addEventListener("click", function (e) {
       e.preventDefault();
+
+      if (state.saveInProgress) {
+        return;
+      }
+
+      state.requestGeneration += 1;
+      state.saveGeneration += 1;
+      state.widgetRoot =
+        this.closest(".wms_order_select_relay") || this.parentElement;
 
       $(this).WCBackboneModal({
         template: modalClass || this.getAttribute("wms-pickup-modal-id"),

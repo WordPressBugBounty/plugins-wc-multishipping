@@ -5,6 +5,7 @@ namespace WCMultiShipping\inc\admin\partials\orders\chronopost;
 
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_connection_manager;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_parcel;
+use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
 use WCMultiShipping\inc\admin\partials\orders\abstract_classes\wms_orders_list_table;
 
 class chronopost_orders_list_table extends wms_orders_list_table
@@ -71,13 +72,32 @@ class chronopost_orders_list_table extends wms_orders_list_table
         return parent::should_display_upgrade_action();
     }
 
+    protected function supports_free_label_generation()
+    {
+        return true;
+    }
+
     protected function should_display_chronopost_pro_upgrade_action()
     {
         return parent::should_display_upgrade_action();
     }
 
+    protected function should_count_label_eligible_orders()
+    {
+        if ($this->is_chronopost_pro_external_label_mode()) {
+            return !wms_is_pro_package() && $this->should_display_chronopost_pro_upgrade_action();
+        }
+
+        return parent::should_count_label_eligible_orders();
+    }
+
     protected function display_chronopost_pro_label_context()
     {
+        $upgrade_url = '';
+        if ($this->should_display_chronopost_pro_upgrade_action()) {
+            wms_telemetry::track_pro_gate_view('chronopost_pro_orders', 'order_sync', $this->eligible_order_count);
+            $upgrade_url = wms_telemetry::get_pro_upgrade_url('chronopost_pro_orders', 'order_sync', $this->eligible_order_count);
+        }
         ?>
         <div style="flex: 0 0 100%; min-width: 100%; width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 11px 14px; border-left: 4px solid #72aee6; background: #fff;">
             <p style="margin: 0 0 8px;">
@@ -90,8 +110,8 @@ class chronopost_orders_list_table extends wms_orders_list_table
                 <p style="margin: 0 0 10px;">
                     <?php esc_html_e('WcMultiShipping Free can display Chronopost orders, but importing and synchronising orders from your shop with the Chronopost PRO workflow requires WcMultiShipping PRO.', 'wc-multishipping'); ?>
                 </p>
-                <a href="https://www.wcmultishipping.com/fr/tarifs?utm_source=wms_plugin&utm_campaign=go_pro&utm_medium=wms_chronopost_pro_orders" target="_blank" class="button button-primary" rel="noopener noreferrer">
-                    <?php esc_html_e('Get Pro version', 'wc-multishipping'); ?>
+                <a href="<?php echo esc_url($upgrade_url); ?>" class="button button-primary">
+                    <?php echo esc_html($this->eligible_order_count > 0 ? sprintf(_n('Synchronise %d order with the PRO version', 'Synchronise %d orders with the PRO version', $this->eligible_order_count, 'wc-multishipping'), $this->eligible_order_count) : __('Synchronise orders with the PRO version', 'wc-multishipping')); ?>
                 </a>
             <?php endif; ?>
             <?php
@@ -103,27 +123,6 @@ class chronopost_orders_list_table extends wms_orders_list_table
 	protected function display_external_label_management_notice()
 	{
 		if ($this->should_display_chronopost_pro_upgrade_action()) {
-			$disabled_tooltip = __('WcMultishipping Pro version is needed to handle shipping labels directly from your WordPress website. Click on the button below to get it.', 'wc-multishipping');
-			$disabled_help_id = 'wms-chronopost-label-action-help';
-			?>
-			<div style="display: inline-block;">
-				<span
-					class="button button-primary disabled"
-					aria-disabled="true"
-					aria-describedby="<?php echo esc_attr($disabled_help_id); ?>"
-					aria-label="<?php echo esc_attr($this->get_external_label_management_button_label().' - '.$disabled_tooltip); ?>"
-					tabindex="0"
-					title="<?php echo esc_attr($disabled_tooltip); ?>"
-					style="cursor: help; opacity: .55;"
-				>
-					<?php echo esc_html($this->get_external_label_management_button_label()); ?>
-				</span>
-			</div>
-			<p id="<?php echo esc_attr($disabled_help_id); ?>" style="order: 99; flex: 0 0 100%; margin: -2px 0 0; color: #646970; font-size: 12px; line-height: 1.35;">
-				<?php echo esc_html($disabled_tooltip); ?>
-			</p>
-			<?php
-
 			return;
 		}
 
@@ -219,11 +218,11 @@ END_HTML;
         }
 
         $actions = [
-            self::BULK_ACTION_GENERATE_OUTWARD => __('Generate outward labels (Pro version only)', 'wc-multishipping'),
-            self::BULK_ACTION_GENERATE_INWARD  => __('Generate inward labels (Pro version only)', 'wc-multishipping'),
-            self::BULK_ACTION_DOWNLOAD         => __('Download labels (Pro version only)', 'wc-multishipping'),
-            self::BULK_ACTION_PRINT            => __('Print labels (Pro version only)', 'wc-multishipping'),
-            self::BULK_ACTION_DELETE           => __('Delete labels (Pro version only)', 'wc-multishipping'),
+            self::BULK_ACTION_GENERATE_OUTWARD => __('Generate outward labels', 'wc-multishipping'),
+            self::BULK_ACTION_GENERATE_INWARD  => __('Generate inward labels', 'wc-multishipping'),
+            self::BULK_ACTION_DOWNLOAD         => __('Download labels', 'wc-multishipping'),
+            self::BULK_ACTION_PRINT            => __('Print labels', 'wc-multishipping'),
+            self::BULK_ACTION_DELETE           => __('Delete labels', 'wc-multishipping'),
 
 
         ];
@@ -255,10 +254,24 @@ END_HTML;
         }
 
         if (!$this->has_valid_pro_license()) {
-            wms_enqueue_message(
-                __('WcMultishipping Pro version is needed to handle shipping labels directly from your WordPress website. Click on the button below to get it.', 'wc-multishipping'),
-                'error'
-            );
+            switch ($action) {
+                case self::BULK_ACTION_GENERATE_OUTWARD:
+                    $this->bulk_generate_outward_labels($ids);
+                    break;
+                case self::BULK_ACTION_GENERATE_INWARD:
+                    $this->bulk_generate_inward_labels($ids);
+                    break;
+                case self::BULK_ACTION_DOWNLOAD:
+                    $this->bulk_download_labels($ids);
+                    break;
+                case self::BULK_ACTION_PRINT:
+                    $this->bulk_print_labels($ids);
+                    break;
+                case self::BULK_ACTION_DELETE:
+                    $this->bulk_delete_label($ids);
+                    break;
+            }
+            return;
 
             return;
         }

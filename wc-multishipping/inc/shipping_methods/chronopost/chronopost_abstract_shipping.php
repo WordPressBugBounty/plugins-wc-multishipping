@@ -146,7 +146,7 @@ class chronopost_abstract_shipping extends abstract_shipping {
 			],
 		];
 
-		if ( ! in_array( $this->id, [ 'chronopost_express', 'chronopost_classic', 'chronopost_relais', 'chronopost_precise', 'chronopost_relais_europe', 'chronopost_relais_dom', 'chronopost_2shop', 'chronopost_2shop_europe' ] ) ) {
+		if ( ! in_array( $this->id, [ 'chronopost_express', 'chronopost_classic', 'chronopost_classic_fresh', 'chronopost_relais', 'chronopost_precise', 'chronopost_relais_europe', 'chronopost_relais_dom', 'chronopost_2shop', 'chronopost_2shop_europe' ] ) ) {
 
 			$this->instance_form_fields['deliver_on_saturday'] = [ 
 				'title' => __( 'Deliver on Saturday?', 'wc-multishipping' ),
@@ -159,8 +159,8 @@ class chronopost_abstract_shipping extends abstract_shipping {
 	}
 
 	private function get_quickcost( $package, $total_weight ) {
-		$account_number = get_option( 'wms_chronopost_account_number', '' );
-		$account_password = get_option( 'wms_chronopost_account_password', '' );
+		$account_number = $this->get_option( 'method_account_number', '' ) ?: get_option( 'wms_chronopost_account_number', '' );
+		$account_password = $this->get_option( 'method_account_password', '' ) ?: get_option( 'wms_chronopost_account_password', '' );
 		$departure_zip_code = get_option( 'wms_chronopost_departure_zip_code', '69002' );
 
 		if ( empty( $account_password ) || empty( $account_number ) || empty( $package ) )
@@ -175,7 +175,7 @@ class chronopost_abstract_shipping extends abstract_shipping {
 				'depCode' => $departure_zip_code,
 				'arrCode' => $package['destination']['postcode'],
 				'arrCountryCode' => $package['destination']['country'],
-				'weight' => $total_weight,
+				'weight' => wc_get_weight( $total_weight, 'kg' ),
 				'productCode' => $this->get_product_code(),
 				'type' => 'M',
 			]
@@ -205,10 +205,7 @@ class chronopost_abstract_shipping extends abstract_shipping {
 		$is_admin = current_user_can( 'manage_woocommerce' );
 
 		if ( chronopost_shipping_methods::get_one_country_capabilities_info( $package['destination']['country'], $this->id ) ) {
-			$total_weight = floatval( $this->get_option( 'packaging_weight', 0 ) );
-			$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
-			if ( $woocommerce_weight_unit == 'g' && $total_weight > 0 )
-				$total_weight = $total_weight * 1000;
+			$total_weight = wc_get_weight( floatval( $this->get_option( 'packaging_weight', 0 ) ), get_option( 'woocommerce_weight_unit', 'kg' ), 'kg' );
 
 			$total_price = get_option( 'wms_chronopost_price_before_discount', 'yes' ) === 'no' ? $package['contents_cost'] : $package['cart_subtotal'];
 

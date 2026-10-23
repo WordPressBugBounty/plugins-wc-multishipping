@@ -10,7 +10,12 @@ use WCMultiShipping\inc\admin\partials\orders\abstract_classes\wms_orders_list_t
 class mondial_relay_orders_list_table extends wms_orders_list_table {
 	const SHIPPING_PROVIDER_NAME = 'Mondial Relay';
 
+	protected function supports_free_label_generation() {
+		return true;
+	}
+
 	const BULK_ACTION_GENERATE_OUTWARD = 'bulk-label_generate_outward';
+	const BULK_ACTION_GENERATE_INWARD = 'bulk-label_generate_inward';
 	const BULK_ACTION_DOWNLOAD = 'bulk-label_download';
 	const BULK_ACTION_PRINT = 'bulk-label_print';
 	const BULK_ACTION_DELETE = 'bulk-label_delete';
@@ -49,10 +54,10 @@ END_HTML;
 
 	protected function get_bulk_actions() {
 		$actions = [ 
-			self::BULK_ACTION_GENERATE_OUTWARD => __( 'Generate outward labels (Pro version only)', 'wc-multishipping' ),
-			self::BULK_ACTION_DOWNLOAD => __( 'Download labels (Pro version only)', 'wc-multishipping' ),
-			self::BULK_ACTION_PRINT => __( 'Print labels (Pro version only)', 'wc-multishipping' ),
-			self::BULK_ACTION_DELETE => __( 'Delete labels (Pro version only)', 'wc-multishipping' ),
+			self::BULK_ACTION_GENERATE_OUTWARD => __( 'Créer les étiquettes Mondial Relay', 'wc-multishipping' ),
+			self::BULK_ACTION_DOWNLOAD => __( 'Download labels', 'wc-multishipping' ),
+			self::BULK_ACTION_PRINT => __( 'Print labels', 'wc-multishipping' ),
+			self::BULK_ACTION_DELETE => __( 'Delete labels', 'wc-multishipping' ),
 		];
 
 		return $actions;
@@ -79,18 +84,35 @@ END_HTML;
 		}
 
 		if ( ! $this->has_valid_pro_license() ) {
-			wms_enqueue_message(
-				__( 'WcMultishipping Pro version is needed to handle shipping labels directly from your WordPress website. Click on the button below to get it.', 'wc-multishipping' ),
-				'error'
-			);
-
+			switch ( $action ) {
+				case self::BULK_ACTION_GENERATE_OUTWARD:
+					$this->bulk_generate_outward_labels( $ids );
+					break;
+				case self::BULK_ACTION_GENERATE_INWARD:
+					$this->bulk_generate_inward_labels( $ids );
+					break;
+				case self::BULK_ACTION_DOWNLOAD:
+					$this->bulk_download_labels( $ids );
+					break;
+				case self::BULK_ACTION_PRINT:
+					$this->bulk_print_labels( $ids );
+					break;
+				case self::BULK_ACTION_DELETE:
+					$this->bulk_delete_label( $ids );
+					break;
+			}
 			return;
+
 		}
 
 
 		switch ( $action ) {
 			case self::BULK_ACTION_GENERATE_OUTWARD:
 				$this->bulk_generate_outward_labels( $ids );
+				break;
+
+			case self::BULK_ACTION_GENERATE_INWARD:
+				$this->bulk_generate_inward_labels( $ids );
 				break;
 
 			case self::BULK_ACTION_DOWNLOAD:

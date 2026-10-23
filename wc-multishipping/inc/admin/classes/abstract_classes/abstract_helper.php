@@ -46,7 +46,6 @@ abstract class abstract_helper {
 		}
 
 		add_action( 'wp_ajax_wms_generate_label', [ $page, 'ajax_request_generate_label' ], 10, 3 );
-		add_action( 'wp_ajax_nopriv_wms_generate_label', [ $page, 'ajax_request_generate_label' ], 10, 3 );
 
 		add_action( 'before_delete_post', [ $page, 'clean_labels' ] );
 		add_action( 'woocommerce_delete_order', [ $page, 'clean_labels' ] );
@@ -93,6 +92,10 @@ abstract class abstract_helper {
 			$this,
 			'check_order_listing_access',
 		], 0 );
+		add_action( "load-$hook", [
+			$this,
+			'enqueue_order_list_assets',
+		] );
 		add_action( "load-$hook", [ 
 			$this,
 			'add_screen_option',
@@ -102,6 +105,11 @@ abstract class abstract_helper {
 			'check_installation_registered_before_access',
 		] );
 
+	}
+
+	public function enqueue_order_list_assets() {
+		$style_path = WMS_ADMIN . 'assets' . DS . 'css' . DS . 'orders-list.min.css';
+		wp_enqueue_style( 'wms-orders-list', WMS_ADMIN_CSS_URL . 'orders-list.min.css', [], is_file( $style_path ) ? (string) filemtime( $style_path ) : WMS_VERSION );
 	}
 
 	public function check_order_listing_access() {
@@ -301,8 +309,16 @@ abstract class abstract_helper {
 	}
 
 	public function ajax_request_generate_label() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			wp_die( esc_html__( 'You are not allowed to generate shipping labels.', 'wc-multishipping' ), '', [ 'response' => 403 ] );
+		}
+
 		if ( 1 !== wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_generate_label_nonce' ) ) {
 			wp_die( 'You can not do that' );
+		}
+
+		if ( method_exists( static::class, 'ensure_label_table' ) ) {
+			static::ensure_label_table();
 		}
 
 		$post_id = wms_get_var( 'int', 'wms_order_id', '' );
@@ -320,7 +336,9 @@ abstract class abstract_helper {
 			return;
 
 		$meta_box_class = static::get_meta_box_class();
-		$meta_box_class::save_meta_box_values( $post_id );
+		if ( false === $meta_box_class::save_meta_box_values( $post_id ) ) {
+			return;
+		}
 
 		$wms_action = wms_get_var( 'cmd', 'wms_action', '' );
 		if ( empty( $wms_action ) || ! wms_table_exists() )

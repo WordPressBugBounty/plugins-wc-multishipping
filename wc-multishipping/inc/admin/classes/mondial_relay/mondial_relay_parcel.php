@@ -149,23 +149,32 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 
-		$api_result = $mondial_relay_api_helper->register_parcels( $mondial_relay_label_class->payload );
+		$weight = $mondial_relay_label_class->payload['Poids'] ?? null;
+		$mode = $mondial_relay_label_class->payload['ModeLiv'] ?? '';
+		$weight_error = self::get_weight_error( $weight, $mode );
+		if ( '' === $weight_error && ( ! is_int( $weight ) && ( ! is_string( $weight ) || ! preg_match( '/^[0-9]{2,7}$/D', $weight ) ) ) ) {
+			$weight_error = __( 'Le poids à envoyer à Mondial Relay doit être un nombre entier de grammes. Vérifiez le poids du colis et l’unité dans WooCommerce, puis réessayez.', 'wc-multishipping' );
+		}
+		if ( '' !== $weight_error ) {
+			wms_enqueue_message( esc_html( $weight_error ), 'error' );
+			return false;
+		}
 
-		if ( $api_result->STAT !== '0' ) {
-			if ( 92 == $api_result->STAT ) {
-				wms_enqueue_message(
-					sprintf(
-						__( 'Error while registering parcels for order => You don\'t have enough credits to generate a shipping label. You need to refill your account from this page : %s', 'wc-multishipping' ),
-						'<a href="https://www.mondialrelay.fr/mon-profil-mondial-relay/compte-prepaye/" target="_blank">https://www.mondialrelay.fr/mon-profil-mondial-relay/compte-prepaye/</a>'
+		$api_result = $mondial_relay_api_helper->register_parcels(
+			$mondial_relay_label_class->payload,
+			[
+				'is_return_order' => (bool) $is_return_order,
+				'order_id' => (int) $order->get_id(),
+			]
+		);
 
-					),
-					'error'
-				);
-
-				return false;
-			}
-
-			wms_enqueue_message( sprintf( __( 'Error while registering parcels for order => %s', 'wc-multishipping' ), $mondial_relay_api_helper->get_error_message( $api_result->STAT ) ), 'error' );
+		$error_code = is_object( $api_result ) && isset( $api_result->STAT ) && ( is_string( $api_result->STAT ) || is_int( $api_result->STAT ) )
+			? (string) $api_result->STAT : '999';
+		if ( '0' !== $error_code ) {
+			$provider_message = is_object( $api_result ) && isset( $api_result->error_message ) ? $api_result->error_message : '';
+			$error_message = $mondial_relay_api_helper->get_label_error_message( $error_code, $provider_message, (int) $weight );
+			$notice = in_array( $error_code, [ '20', '92' ], true ) ? $error_message : sprintf( __( 'Error while registering parcels for order => %s', 'wc-multishipping' ), $error_message );
+			wms_enqueue_message( $notice, 'error' );
 
 			return false;
 		}
@@ -173,11 +182,6 @@ class mondial_relay_parcel extends abstract_parcel {
 		if ( ! self::store_parcels_information( $order, $api_result, $is_return_order ) )
 			return false;
 
-		$post_generation_status = get_option( 'wms_mondial_relay_section_label_status_post_generation', '' );
-		if ( ! empty( $post_generation_status ) ) {
-			$order->set_status( $post_generation_status );
-			$order->save();
-		}
 
 		return true;
 	}
@@ -214,6 +218,31 @@ class mondial_relay_parcel extends abstract_parcel {
 		return $weight;
 	}
 
+	public static function get_packaging_weight_in_grams( $order ) {
+		if ( empty( $order ) ) {
+			return 0;
+		}
+
+		$shipping_method_id = mondial_relay_order::get_shipping_method_name( $order );
+		$order_shipping_method = $order->get_shipping_methods();
+		$shipping_method = reset( $order_shipping_method );
+		if ( empty( $shipping_method_id ) || ! is_object( $shipping_method ) || ! method_exists( $shipping_method, 'get_instance_id' ) ) {
+			return 0;
+		}
+
+		$method_settings = get_option( 'woocommerce_' . $shipping_method_id . '_' . $shipping_method->get_instance_id() . '_settings' );
+		if ( ! is_array( $method_settings ) || empty( $method_settings['packaging_weight'] ) ) {
+			return 0;
+		}
+
+		$weight = $method_settings['packaging_weight'];
+		if ( ! is_numeric( $weight ) || ! is_finite( (float) $weight ) || (float) $weight < 0 ) {
+			return false;
+		}
+
+		return (float) wc_get_weight( (float) $weight, 'g', 'kg' );
+	}
+
 	public static function check_parcel_dimensions( $order ) {
 		if ( empty( $order ) ) {
 			wms_enqueue_message( __( 'Can\'t check dimensions => No order selected', 'wc-multishipping' ), 'error' );
@@ -229,57 +258,60 @@ class mondial_relay_parcel extends abstract_parcel {
 		if ( empty( $parcels_dimensions ) )
 			return false;
 
-		$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
+		if ( ! in_array( get_option( 'woocommerce_weight_unit', 'kg' ), [ 'g', 'kg', 'lbs', 'oz' ], true ) ) {
+			wms_enqueue_message( __( 'L’unité de poids WooCommerce est invalide. Choisissez g, kg, lbs ou oz dans les réglages produits, puis réessayez.', 'wc-multishipping' ), 'error' );
+			return false;
+		}
+
 		$total_weight = 0;
 
 		foreach ( $parcels_dimensions as $one_parcel_dimension ) {
 
-			if ( empty( $one_parcel_dimension['weight'] ) ) {
+			if ( ! isset( $one_parcel_dimension['weight'] ) || ! is_numeric( $one_parcel_dimension['weight'] ) || ! is_finite( (float) $one_parcel_dimension['weight'] ) || (float) $one_parcel_dimension['weight'] <= 0 ) {
 				wms_enqueue_message(
-					__( 'Parcel weight is invalid. You should check the order\'s product weights or the parcel weight (in your order edition page).', 'wc-multishipping' ),
+					__( 'Le poids du colis est invalide. Dans la commande, indiquez un poids supérieur à zéro, sans unité dans le champ, puis réessayez.', 'wc-multishipping' ),
 					'error'
 				);
 
 				return false;
 			}
 
-			if ( $woocommerce_weight_unit == 'kg' )
-				$one_parcel_dimension['weight'] = $one_parcel_dimension['weight'] * 1000;
-
-			$total_weight += $one_parcel_dimension['weight'];
+			$total_weight += (float) wc_get_weight( $one_parcel_dimension['weight'], 'g' );
 		}
 
-
-		if ( $total_weight < 15 ) {
-			wms_enqueue_message( __( 'Parcel weight is lower than minimum value (15g)', 'wc-multishipping' ), 'error' );
-
+		$packaging_weight = self::get_packaging_weight_in_grams( $order );
+		if ( false === $packaging_weight ) {
+			wms_enqueue_message( __( 'Le poids de l’emballage est invalide. Dans le mode de livraison Mondial Relay, indiquez un poids en kg supérieur ou égal à zéro, puis réessayez.', 'wc-multishipping' ), 'error' );
 			return false;
 		}
+		$total_weight += $packaging_weight;
 
 		$all_shipping_methods_class = WC()->shipping()->load_shipping_methods();
 		$product_code = $all_shipping_methods_class[ $shipping_method_id ]->get_product_code();
-
-
-		if ( in_array( $product_code, array( '24R', 'HOM', 'HOC', 'HOD' ) ) && $total_weight > 30000 ) {
-			wms_enqueue_message( __( 'Parcel weight is too big (max value = 30kg)', 'wc-multishipping' ), 'error' );
-
+		$error = self::get_weight_error( $total_weight, $product_code );
+		if ( '' !== $error ) {
+			wms_enqueue_message( esc_html( $error ), 'error' );
 			return false;
 		}
-
-		if ( in_array( $product_code, array( 'LD1' ) ) && $total_weight > 70000 ) {
-			wms_enqueue_message( __( 'Parcel weight is too big (max value = 70kg)', 'wc-multishipping' ), 'error' );
-
-			return false;
-		}
-
-		if ( in_array( $product_code, array( 'DRI', 'LDS' ) ) && $total_weight > 1300000 ) {
-			wms_enqueue_message( __( 'Parcel weight is too big (max value = 130kg)', 'wc-multishipping' ), 'error' );
-
-			return false;
-		}
-
 
 		return true;
+	}
+
+	public static function get_weight_error( $weight, $product_code ) {
+		if ( ! is_numeric( $weight ) || ! is_finite( (float) $weight ) || (float) $weight <= 0 ) {
+			return __( 'Le poids du colis est invalide. Vérifiez sa valeur et l’unité de poids WooCommerce, puis réessayez.', 'wc-multishipping' );
+		}
+		if ( $weight < 15 ) {
+			return __( 'Le colis doit peser au moins 15 g, emballage compris. Corrigez son poids dans la commande, puis réessayez.', 'wc-multishipping' );
+		}
+
+		$limits = [ '24R' => 30000, 'HOM' => 30000, 'HOC' => 30000, 'HOD' => 30000, 'LD1' => 70000, 'DRI' => 130000, 'LDS' => 130000 ];
+		$maximum = is_string( $product_code ) && isset( $limits[ $product_code ] ) ? $limits[ $product_code ] : 9999999;
+		if ( $weight > $maximum ) {
+			return sprintf( __( 'Le poids du colis, emballage compris, dépasse la limite de %s g pour cet envoi. Vérifiez le poids et l’unité WooCommerce, ou choisissez un mode de livraison adapté.', 'wc-multishipping' ), $maximum );
+		}
+
+		return '';
 	}
 
 	public static function store_parcels_information( $order, $api_result, $return = false ) {
@@ -303,10 +335,9 @@ class mondial_relay_parcel extends abstract_parcel {
 			$labels_type => [ 
 				'_wms_shipping_provider_method_id' => $shipping_method_id,
 				'_wms_reservation_number' => $api_result->ExpeditionNum,
-				'_wms_label_URL' => mondial_relay_api_helper::format_label_url( $api_result->URL_Etiquette ),
+				'_wms_label_URL' => ! empty( $api_result->URL_Etiquette ) ? mondial_relay_api_helper::format_label_url( $api_result->URL_Etiquette ) : '',
 			],
 		];
-
 
 		if ( empty( $api_result->ExpeditionNum ) ) {
 			wms_logger( 'Error in function: store_outward_parcels_information ' );
@@ -341,13 +372,16 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 
-		$label_URL = $shipment_data[ $label_type ]['_wms_label_URL'];
+		$label_URL = $shipment_data[ $label_type ]['_wms_label_URL'] ?? '';
 		$reservation_number = $shipment_data[ $label_type ]['_wms_reservation_number'];
 
-		if ( empty( $label_URL ) || empty( $reservation_number ) ) {
-			wms_enqueue_message( sprintf( __( 'Error while storing parcel labels for order %s => Label URL is missing.', 'wc-multishipping' ), $order->get_id() ), 'error' );
+		if ( empty( $reservation_number ) ) {
+			wms_enqueue_message( sprintf( __( 'Error while storing parcel labels for order %s => Reservation number is missing.', 'wc-multishipping' ), $order->get_id() ), 'error' );
 
 			return false;
+		}
+		if ( empty( $label_URL ) ) {
+			$label_URL = $reservation_number;
 		}
 
 		$label_class = new mondial_relay_label();
@@ -387,6 +421,10 @@ class mondial_relay_parcel extends abstract_parcel {
 
 			if ( empty( $one_parcel['_wms_parcel_skybill_number'] ) ) {
 				wms_enqueue_message( sprintf( __( 'Error while storing parcel labels for order %s => Can\'t find inward skybill number.', 'wc-multishipping' ), $order->get_id() ), 'error' );
+				continue;
+			}
+
+			if ( ! $is_return_order && ! empty( $label_class::get_info_from_tracking_numbers( [ $one_parcel['_wms_parcel_skybill_number'] ] ) ) ) {
 				continue;
 			}
 

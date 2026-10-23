@@ -53,9 +53,17 @@ class chronopost_label extends abstract_label {
 		return true;
 	}
 
-	public function build_tracking_payload( $order ) {
-		if ( empty( $this->with_tracking_number( $order ) ) )
+	public function build_tracking_payload( $order, $tracking_number = null ) {
+		if ( func_num_args() > 1 ) {
+			if ( ( ! is_string( $tracking_number ) && ! is_int( $tracking_number ) ) || '' === trim( (string) $tracking_number ) ) {
+				return false;
+			}
+			if ( empty( $this->with_tracking_number( $order, $tracking_number ) ) ) {
+				return false;
+			}
+		} elseif ( empty( $this->with_tracking_number( $order ) ) ) {
 			return false;
+		}
 		if ( empty( $this->with_language() ) )
 			return false;
 
@@ -286,7 +294,7 @@ class chronopost_label extends abstract_label {
 
 		$weight = chronopost_parcel::get_total_weight( $order->get_items() );
 		if ( $shipping_method_id == 'chronopost_relais_europe' ) {
-			$weight <= 3 ? $saturday_shipping = '337' : $saturday_shipping = '338';
+			$weight <= wc_get_weight( 3, get_option( 'woocommerce_weight_unit' ), 'kg' ) ? $saturday_shipping = '337' : $saturday_shipping = '338';
 		}
 
 		return $saturday_shipping;
@@ -317,13 +325,8 @@ class chronopost_label extends abstract_label {
 			$saturday_shipping = '332';
 		}
 
-		$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
-
 		$skybill = [];
 		for ( $i = 0; $i < $number_of_parcel; $i++ ) {
-
-			if ( $woocommerce_weight_unit == 'g' && ! empty( $parcels_dimensions[ $i ]['weight'] ) )
-				$parcels_dimensions[ $i ]['weight'] = $parcels_dimensions[ $i ]['weight'] / 1000;
 
 			$skybill[] = [ 
 				'codCurrency' => 'EUR',
@@ -345,7 +348,7 @@ class chronopost_label extends abstract_label {
 				'shipHour' => date( 'H' ),
 				'skybillRank' => $i + 1,
 				'bulkNumber' => $number_of_parcel,
-				'weight' => $parcels_dimensions[ $i ]['weight'],
+				'weight' => wc_get_weight( $parcels_dimensions[ $i ]['weight'], 'kg' ),
 				'weightUnit' => 'KGM',
 				'height' => $parcels_dimensions[ $i ]['height'],
 				'length' => $parcels_dimensions[ $i ]['length'],
@@ -376,14 +379,15 @@ class chronopost_label extends abstract_label {
 		$shipping_method = reset( $order_shipping_method );
 		$shipping_method_id = $shipping_method->get_method_id();
 
-		if ( $shipping_method_id !== 'chronopost_13_fresh' && $shipping_method_id !== 'chronopost_18_fresh' && $shipping_method_id !== 'chronopost_relais_fresh_13' ) {
+		if ( ! in_array( $shipping_method_id, [ 'chronopost_13_fresh', 'chronopost_18_fresh', 'chronopost_relais_fresh_13', 'chronopost_classic_fresh' ], true ) ) {
 			return $this;
 		}
 
 		$expiration_date = $order->get_meta( '_wms_chronopost_expiration_date', true );
+		$expiration_date_value = \DateTimeImmutable::createFromFormat( '!Y-m-d', $expiration_date );
 
-		if ( empty( $expiration_date ) ) {
-			wms_enqueue_message( __( 'You need to set an Expiration date for the orders\'s article(s) to generate the label. Please edit the order and set the Expiration date in the metabox on the right.', 'wc-multishipping' ), 'error' );
+		if ( false === $expiration_date_value || $expiration_date_value->format( 'Y-m-d' ) !== $expiration_date ) {
+			wms_enqueue_message( __( 'You need to set a valid Expiration date for the orders\'s article(s) to generate the label. Please edit the order and set the Expiration date in the metabox on the right.', 'wc-multishipping' ), 'error' );
 
 			return false;
 		}
@@ -476,7 +480,15 @@ class chronopost_label extends abstract_label {
 		return $this;
 	}
 
-	protected function with_tracking_number( $order ) {
+	protected function with_tracking_number( $order, $tracking_number = null ) {
+		if ( null !== $tracking_number ) {
+			if ( ( ! is_string( $tracking_number ) && ! is_int( $tracking_number ) ) || '' === trim( (string) $tracking_number ) ) {
+				return false;
+			}
+			$this->payload['skybillNumber'] = trim( (string) $tracking_number );
+			return true;
+		}
+
 		$shipment_data = $order->get_meta( '_wms_chronopost_shipment_data', true );
 		if ( empty( $shipment_data['_wms_outward_parcels']['_wms_parcels'][0]['_wms_parcel_skybill_number'] ) )
 			return false;

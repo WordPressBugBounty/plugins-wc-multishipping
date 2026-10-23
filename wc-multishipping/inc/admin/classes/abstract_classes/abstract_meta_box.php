@@ -4,6 +4,8 @@ namespace WCMultiShipping\inc\admin\classes\abstract_classes;
 
 use WCMultiShipping\inc\admin\classes\label_class;
 use WCMultiShipping\inc\admin\classes\parcel_class;
+use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
 
 abstract class abstract_meta_box {
 
@@ -16,6 +18,8 @@ abstract class abstract_meta_box {
 	var $shipping_method_id = '';
 
 	var $helper;
+
+	private $missing_label_table_message_enqueued = false;
 
 	abstract protected function __construct();
 
@@ -103,19 +107,16 @@ abstract class abstract_meta_box {
 	}
 
 	protected function display_generate_outward_label_button() {
+		$can_generate = $this->can_generate_label();
 		?>
 		<tbody id="wms_meta_box_generate_outward_label_button">
 			<tr>
 				<td style="text-align:center" colspan="2">
 					<?php
-					if ( ! wms_table_exists() ) {
-						wms_enqueue_message(
-							__(
-								'You need WcMultishipping Pro Version to generate labels from your WordPress website. Please consider upgrading or use your shipping provider website to generate the label',
-								'wc-multishipping'
-							)
-						);
-						echo '<a href="https://www.wcmultishipping.com/fr/tarifs?utm_source=wms_plugin&utm_campaign=go_pro&utm_medium=wms_metabox" target="_blank" class="button">' . esc_html__( 'Upgrade to Pro version', 'wc-multishipping' ) . '</a>';
+					if ( ! wms_is_pro_package() ) {
+						$this->display_label_upgrade_gate( 'outward_label' );
+					} else if ( ! wms_table_exists() ) {
+						$this->enqueue_missing_label_table_message();
 					}
 					wms_display_messages( true, false );
 					?>
@@ -125,8 +126,8 @@ abstract class abstract_meta_box {
 				<td style="text-align:center" colspan="2">
 					<button type="button" id="wms_generate_outward_label_button"
 						class="button button-primary wms_generate_labels"
-						data-order-id="<?php echo wms_display_value( $this->order->get_id() ); ?>" <?php if ( ! wms_table_exists() )
-								 echo 'disabled'; ?>>
+					data-order-id="<?php echo wms_display_value( $this->order->get_id() ); ?>" <?php if ( ! $can_generate )
+							 echo 'disabled'; ?>>
 						<?php
 						esc_html_e( 'Generate label', 'wc-multishipping' );
 						?>
@@ -143,19 +144,16 @@ abstract class abstract_meta_box {
 		if ( empty( $shipment_data['_wms_outward_parcels']['_wms_parcels'] ) )
 			return;
 
+		$can_generate = $this->can_generate_label();
 		?>
-		<tbody id="wms_meta_box_generate_outward_label_button">
+		<tbody id="wms_meta_box_generate_inward_label_button">
 			<tr>
 				<td style="text-align:center" colspan="2">
 					<?php
-					if ( ! wms_table_exists() ) {
-						wms_enqueue_message(
-							__(
-								'You need WcMultishipping Pro Version to generate labels from your WordPress website. Please consider upgrading or use your shipping provider website to generate the label',
-								'wc-multishipping'
-							)
-						);
-						echo '<a href="https://www.wcmultishipping.com/fr/tarifs?utm_source=wms_plugin&utm_campaign=go_pro&utm_medium=wms_metabox" target="_blank" class="button">' . esc_html__( 'Upgrade to Pro version', 'wc-multishipping' ) . '</a>';
+					if ( ! wms_is_pro_package() ) {
+						$this->display_label_upgrade_gate( 'inward_label' );
+					} else if ( ! wms_table_exists() ) {
+						$this->enqueue_missing_label_table_message();
 					}
 					wms_display_messages( true, false );
 					?>
@@ -165,7 +163,7 @@ abstract class abstract_meta_box {
 				<td style="text-align:center" colspan="2">
 					<button type="submit" id="wms_generate_inward_label_button"
 						class="button button-primary wms_generate_labels"
-						data-order-id="<?php echo wms_display_value( $this->order->get_id() ); ?>" <?php if ( ! wms_table_exists() )
+						data-order-id="<?php echo wms_display_value( $this->order->get_id() ); ?>" <?php if ( ! $can_generate )
 								 echo 'disabled'; ?>>
 						<?php esc_html_e( 'Generate inward labels', 'wc-multishipping' ); ?>
 					</button>
@@ -173,6 +171,72 @@ abstract class abstract_meta_box {
 			</tr>
 		</tbody>
 		<?php
+	}
+
+	private function enqueue_missing_label_table_message() {
+		if ( $this->missing_label_table_message_enqueued ) {
+			return;
+		}
+
+		$this->missing_label_table_message_enqueued = true;
+		wms_enqueue_message(
+			__(
+				'The label database table is missing. Reactivate WcMultiShipping PRO to recreate it, then reload this order. Contact support if the problem persists.',
+				'wc-multishipping'
+			),
+			'error'
+		);
+	}
+
+	private function display_label_upgrade_gate( $feature ) {
+		wms_telemetry::track_pro_gate_view( 'order_metabox', $feature, 1 );
+		$upgrade_url = wms_telemetry::get_pro_upgrade_url( 'order_metabox', $feature, 1 );
+		$supports_free_labels = in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true );
+		$remaining = $supports_free_labels ? ( new wms_free_label_proxy_client() )->get_remaining() : 0;
+
+		if ( $supports_free_labels ) {
+			?>
+			<div class="wms-pro-gate wms-pro-gate--metabox">
+				<?php if ( $remaining > 0 ) : ?>
+					<strong><?php echo esc_html( sprintf( _n( '%d génération d’étiquette gratuite restante', '%d générations d’étiquettes gratuites restantes', $remaining, 'wc-multishipping' ), $remaining ) ); ?></strong>
+					<p><?php esc_html_e( 'Créez cette étiquette dans WooCommerce. Les données nécessaires sont transmises de façon sécurisée à WcMultiShipping puis au transporteur, sans être conservées.', 'wc-multishipping' ); ?></p>
+					<p><strong><?php esc_html_e( 'Besoin de plus ? La version PRO permet des générations illimitées.', 'wc-multishipping' ); ?></strong></p>
+				<?php else : ?>
+					<strong><?php esc_html_e( 'Vos 3 générations gratuites ont été utilisées.', 'wc-multishipping' ); ?></strong>
+					<p><?php esc_html_e( 'Passez à la version PRO pour continuer à créer toutes vos étiquettes directement dans WooCommerce, sans limite.', 'wc-multishipping' ); ?></p>
+					<a href="<?php echo esc_url( $upgrade_url ); ?>" class="button button-primary">
+						<?php esc_html_e( 'Passer à la version PRO', 'wc-multishipping' ); ?>
+					</a>
+				<?php endif; ?>
+			</div>
+			<?php
+			return;
+		}
+		?>
+		<div class="wms-pro-gate wms-pro-gate--metabox">
+			<strong><?php esc_html_e( 'This order is ready for its label.', 'wc-multishipping' ); ?></strong>
+			<p><?php esc_html_e( 'The PRO version generates, prints, and downloads the label directly from WooCommerce.', 'wc-multishipping' ); ?></p>
+			<a href="<?php echo esc_url( $upgrade_url ); ?>" class="button button-primary">
+				<?php esc_html_e( 'Generate labels with the PRO version', 'wc-multishipping' ); ?>
+			</a>
+		</div>
+		<?php
+	}
+
+	private function can_generate_label() {
+		if ( ! wms_table_exists() ) {
+			return false;
+		}
+
+		if ( wms_is_pro_package() ) {
+			return true;
+		}
+
+		if ( ! in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true ) ) {
+			return false;
+		}
+
+		return ( new wms_free_label_proxy_client() )->get_remaining() > 0;
 	}
 
 	protected function display_hidden_inputs() {

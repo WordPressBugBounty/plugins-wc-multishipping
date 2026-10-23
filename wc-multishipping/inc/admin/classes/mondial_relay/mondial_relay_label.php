@@ -324,26 +324,14 @@ class mondial_relay_label extends abstract_label {
 		$total_weight = $total_length = 0;
 
 		foreach ( $parcels_dimensions as $one_parcel_dimension ) {
-			$total_weight += $one_parcel_dimension['weight'];
+			$total_weight += (float) wc_get_weight( $one_parcel_dimension['weight'], 'g' );
 			$total_length += intval( $one_parcel_dimension['length'] ) + intval( $one_parcel_dimension['height'] ) + intval( $one_parcel_dimension['width'] );
 		}
 
-		$shipping_method_id = mondial_relay_order::get_shipping_method_name( $order );
-		if ( empty( $shipping_method_id ) )
-			return false;
-
-		$order_shipping_method = $order->get_shipping_methods();
-		$shipping_method = reset( $order_shipping_method );
-		$method_settings = get_option( 'woocommerce_' . $shipping_method_id . '_' . $shipping_method->get_instance_id() . '_settings' );
-		if ( ! empty( $method_settings['packaging_weight'] ) )
-			$total_weight += intval( $method_settings['packaging_weight'] );
-
-		$woocommerce_weight_unit = get_option( 'woocommerce_weight_unit' );
-		if ( $woocommerce_weight_unit == 'kg' && ! empty( $total_weight ) )
-			$total_weight = $total_weight * 1000;
+		$total_weight += mondial_relay_parcel::get_packaging_weight_in_grams( $order );
 
 
-		$this->payload['Poids'] = $total_weight;
+		$this->payload['Poids'] = (int) ceil( $total_weight );
 		$this->payload['Longueur'] = ceil( $total_length );
 		$this->payload['Taille'] = '';
 		$this->payload['NbColis'] = $number_of_parcel;

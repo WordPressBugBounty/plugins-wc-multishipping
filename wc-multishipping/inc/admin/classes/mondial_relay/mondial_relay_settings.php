@@ -12,9 +12,7 @@ class mondial_relay_settings extends abstract_settings {
 
 	const SHIPPING_METHOD_ID = 'mondial_relay';
 	const SHIPPING_METHOD_DISPLAYED_NAME = 'Mondial Relay';
-	const TEST_CUSTOMER_CODE = 'BDTEST13';
-	const TEST_PRIVATE_KEY = 'TestAPI1key';
-	const TEST_BRAND_CODE = '11';
+	const ACCOUNT_DOCUMENTATION_URL = 'https://www.wcmultishipping.com/installer-mondial-relay-woocommerce#configurer';
 
 	public function __construct() {
 		add_filter( 'woocommerce_settings_tabs_array', [ $this, 'add_settings_tab' ], 50 );
@@ -89,7 +87,7 @@ class mondial_relay_settings extends abstract_settings {
 				"title" => __( "Brand Code", "wc-multishipping" ),
 				"class" => "",
 				"default" => "",
-				"desc" => self::get_test_credentials_html(),
+				"desc" => self::get_account_documentation_html(),
 			],
 			[ 
 				"id" => "wms_mondial_relay_account_test_credentials",
@@ -380,11 +378,11 @@ class mondial_relay_settings extends abstract_settings {
 		return apply_filters( 'wc_settings_' . static::SHIPPING_METHOD_ID . '_settings', $config_fields );
 	}
 
-	public static function get_test_credentials_html() {
-		return '<strong>' . esc_html__( 'Test credentials', 'wc-multishipping' ) . '</strong><br/>' .
-			esc_html__( 'Customer Code', 'wc-multishipping' ) . ' : ' . self::TEST_CUSTOMER_CODE . '<br/> ' .
-			esc_html__( 'Private Key', 'wc-multishipping' ) . ' : ' . self::TEST_PRIVATE_KEY . '<br/> ' .
-			esc_html__( 'Brand Code', 'wc-multishipping' ) . ' : ' . self::TEST_BRAND_CODE;
+	public static function get_account_documentation_html() {
+		return sprintf(
+			esc_html( "Vous n'avez pas encore de compte ? Vous devez en créer un %s. (Etape 1 de la documentation)" ),
+			'<a href="' . esc_url( self::ACCOUNT_DOCUMENTATION_URL ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( 'ici' ) . '</a>'
+		);
 	}
 
 	public static function update_settings() {

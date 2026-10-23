@@ -195,10 +195,7 @@ END_SQL;
 
 		if ( empty( $label ) || ! empty( $label->errorCode ) ) {
 
-			wms_logger( "Class: Label / Function: Generate_labels_from_tracking_number" );
-			wms_logger( "----- Details -----" );
-			wms_logger( sprintf( "API Parameter: %s", wms_display_value( $api_parameter ) ) );
-			wms_logger( sprintf( "return: %s", json_encode( $label ) ) );
+			wms_logger( 'Provider label lookup failed; request and response payloads omitted.' );
 
 			wms_enqueue_message( __( 'Error while generating label from tracking number => API return is invalid.' ), 'error' );
 
