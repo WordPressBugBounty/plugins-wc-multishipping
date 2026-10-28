@@ -416,38 +416,85 @@ abstract class abstract_helper {
 	}
 
 	public function delete_label_PDF() {
-		if ( 1 !== wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_delete_labels' ) )
-			wp_die( 'You can not do that' );
-		if ( ! current_user_can( 'edit_posts' ) )
-			header( 'HTTP/1.0 401 Unauthorized' );
-
 		$shipping_provider = wms_get_var( 'string', 'wms_shipping_provider', '' );
-		if ( static::SHIPPING_PROVIDER_ID != $shipping_provider )
+		if ( static::SHIPPING_PROVIDER_ID !== $shipping_provider )
 			return false;
 
-		$tracking_numbers_param = wms_get_var( 'string', 'wms_tracking_numbers', '' );
-		if ( empty( $tracking_numbers_param ) ) {
-			wms_enqueue_message( __( 'Unable to delete label => Nothing to delete', 'wc-multishipping' ), 'error' );
-
-			wp_redirect( wp_get_referer() );
+		if ( false === wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_delete_labels' ) ) {
+			wp_die( __( 'You can not do that', 'wc-multishipping' ), '', [ 'response' => 403 ] );
 		}
-		$tracking_numbers = explode( ',', $tracking_numbers_param );
-		if ( empty( $tracking_numbers ) ) {
-			wms_enqueue_message( __( 'Unable to delete label => Nothing to delete', 'wc-multishipping' ), 'error' );
 
-			wp_redirect( wp_get_referer() );
+		$required_capability = 'chronopost' === static::SHIPPING_PROVIDER_ID ? 'manage_woocommerce' : 'edit_posts';
+		if ( ! current_user_can( $required_capability ) ) {
+			wp_die( __( 'You are not allowed to delete shipping labels.', 'wc-multishipping' ), '', [ 'response' => 403 ] );
+		}
+
+		$tracking_numbers_param = wms_get_var( 'string', 'wms_tracking_numbers', null );
+		if ( ! is_string( $tracking_numbers_param ) || '' === trim( $tracking_numbers_param ) ) {
+			wp_die( __( 'Unable to delete label: no tracking number was provided.', 'wc-multishipping' ), '', [ 'response' => 400 ] );
+		}
+
+		$tracking_numbers = array_map( 'trim', explode( ',', $tracking_numbers_param ) );
+		if ( in_array( '', $tracking_numbers, true ) ) {
+			wp_die( __( 'Unable to delete label: the tracking number list is invalid.', 'wc-multishipping' ), '', [ 'response' => 400 ] );
+		}
+		$tracking_numbers = array_values( array_unique( $tracking_numbers ) );
+
+		$order_ids = [];
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
+			$order_ids_param = wms_get_var( 'string', 'wms_order_ids', null );
+			if ( null !== $order_ids_param ) {
+				if ( ! is_string( $order_ids_param ) || ! preg_match( '/^[1-9][0-9]*(?:,[1-9][0-9]*)*$/', $order_ids_param ) ) {
+					wp_die( __( 'Unable to delete label: the order list is invalid.', 'wc-multishipping' ), '', [ 'response' => 400 ] );
+				}
+
+				$order_ids = array_values( array_unique( array_map( 'intval', explode( ',', $order_ids_param ) ) ) );
+			}
 		}
 
 		$order_class = static::get_order_class();
-		if ( ! $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers ) ) {
-			wp_redirect( wp_get_referer() );
+		$tracking_order_ids = [];
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
+			$metadata_deleted = $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers, $order_ids, $tracking_order_ids );
+		} else {
+			$metadata_deleted = $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers );
 		}
 
-		foreach ( $tracking_numbers as $one_tracking_number ) {
-			$label_class = static::get_label_class();
-			$label_class::delete_label_PDF_from_tracking_number( $one_tracking_number );
+		if ( ! $metadata_deleted ) {
+			wms_enqueue_message( __( 'Unable to delete label: the selected order data could not be verified.', 'wc-multishipping' ), 'error' );
+			$this->redirect_after_label_delete();
+
+			return false;
 		}
-		wp_redirect( wp_get_referer() );
+
+		$label_class = static::get_label_class();
+		foreach ( $tracking_numbers as $one_tracking_number ) {
+			if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
+				$order_ids_for_tracking_number = $tracking_order_ids[$one_tracking_number] ?? [];
+				if ( empty( $order_ids_for_tracking_number ) ) {
+					wms_enqueue_message( __( 'Unable to delete label: the selected order data could not be verified.', 'wc-multishipping' ), 'error' );
+					$this->redirect_after_label_delete();
+					return false;
+				}
+
+				$label_class::delete_label_PDF_from_tracking_number( $one_tracking_number, $order_ids_for_tracking_number );
+			} else {
+				$label_class::delete_label_PDF_from_tracking_number( $one_tracking_number );
+			}
+		}
+
+		$this->redirect_after_label_delete();
+
+		return true;
+	}
+
+	protected function redirect_after_label_delete() {
+		$redirect_url = wp_get_referer();
+		if ( empty( $redirect_url ) )
+			$redirect_url = admin_url( 'admin.php?page=wc_wms_view_' . static::SHIPPING_PROVIDER_ID );
+
+		wp_safe_redirect( $redirect_url );
+		exit;
 	}
 
 

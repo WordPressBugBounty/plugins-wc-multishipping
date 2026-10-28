@@ -35,6 +35,10 @@ class wms_telemetry {
 		'plugin_settings_saved',
 		'pro_gate_viewed',
 		'pro_gate_clicked',
+		'plugin_first_observed',
+		'plugin_pro_activated',
+		'shipping_label_generation_completed',
+		'shipping_label_generation_failed',
 	];
 
 	private static $allowed_properties = [
@@ -46,6 +50,11 @@ class wms_telemetry {
 		'is_pro_known',
 		'gate_location',
 		'feature',
+		'plan_tier',
+		'cohort_kind',
+		'previous_plan',
+		'direction',
+		'failure_stage',
 	];
 
 	public static function register_hooks() {
@@ -109,6 +118,25 @@ class wms_telemetry {
 
 	public static function register_retry_hooks() {
 		add_action( 'admin_init', [ __CLASS__, 'flush_queue' ] );
+		add_action( 'admin_init', [ __CLASS__, 'observe_installation' ] );
+	}
+
+	public static function observe_installation( $fresh_activation = false ) {
+		$plan = function_exists( 'wms_is_pro_package' ) && wms_is_pro_package() ? 'pro' : 'free';
+		if ( 'free' === $plan ) {
+			update_option( 'wms_telemetry_free_observed', 'yes', false );
+		}
+		self::track_once( 'plugin_first_observed', 'installation', [
+			'plan_tier' => $plan,
+			'cohort_kind' => true === $fresh_activation ? 'activation_observed' : 'existing_installation',
+		] );
+	}
+
+	public static function track_pro_activation() {
+		self::track_once( 'plugin_pro_activated', 'installation', [
+			'plan_tier' => 'pro',
+			'previous_plan' => 'yes' === get_option( 'wms_telemetry_free_observed', '' ) ? 'free' : 'unknown',
+		] );
 	}
 
 	public static function is_enabled() {
@@ -197,6 +225,8 @@ class wms_telemetry {
 
 		$payload = [
 			'schema_version' => self::SCHEMA_VERSION,
+			'event_id' => wp_generate_uuid4(),
+			'occurred_at' => gmdate( 'c' ),
 			'event' => $event,
 			'anonymous_install_id' => self::get_install_id(),
 			'context' => self::get_context(),
@@ -288,6 +318,7 @@ class wms_telemetry {
 	private static function get_context() {
 		return [
 			'plugin_version' => defined( 'WMS_VERSION' ) ? WMS_VERSION : '',
+			'plan_tier' => function_exists( 'wms_is_pro_package' ) && wms_is_pro_package() ? 'pro' : 'free',
 			'wp_version_major' => self::major_version( get_bloginfo( 'version' ) ),
 			'wc_version_major' => self::major_version( defined( 'WC_VERSION' ) ? WC_VERSION : '' ),
 			'php_version_major' => self::major_version( PHP_VERSION ),

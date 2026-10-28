@@ -500,10 +500,21 @@ abstract class abstract_order {
 		$integration_helper = static::get_integration_helper();
 		$parcel_class = $integration_helper->get_parcel_class();
 
-		if ( ! $parcel_class::register_parcels_from_order( $order, $is_return_order ) )
+		$telemetry = '\WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry';
+		$properties = [
+			'carrier' => static::SHIPPING_PROVIDER_ID,
+			'plan_tier' => wms_is_pro_package() ? 'pro' : 'free',
+			'direction' => $is_return_order ? 'return' : 'outward',
+		];
+		if ( ! $parcel_class::register_parcels_from_order( $order, $is_return_order ) ) {
+			$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, [ 'failure_stage' => 'carrier_registration' ] ) );
 			return false;
-		if ( ! $parcel_class::store_parcel_labels_from_order( $order, $is_return_order ) )
+		}
+		if ( ! $parcel_class::store_parcel_labels_from_order( $order, $is_return_order ) ) {
+			$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, [ 'failure_stage' => 'label_storage' ] ) );
 			return false;
+		}
+		$telemetry::track( 'shipping_label_generation_completed', $properties );
 
 		if ( ! wms_is_pro_package() ) {
 			( new wms_free_label_proxy_client() )->clear_label_pdfs();

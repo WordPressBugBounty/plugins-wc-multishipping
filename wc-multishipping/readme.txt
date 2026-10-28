@@ -3,7 +3,7 @@ Contributors: woomultishipping
 Donate link:
 Tags: WooCommerce, Mondial Relay, Chronopost
 Requires at least: 4.7
-Tested up to: 6.9
+Tested up to: 7.1
 Stable tag: 3.0.7
 Requires PHP: 5.7
 License: GPLv3
@@ -84,15 +84,20 @@ This plugin connects to external third-party services to provide shipping functi
 - **Privacy policy**: https://www.ups.com/us/en/help-center/legal-terms-conditions/privacy-notice.page
 
 **4. WCMultiShipping Service (wcmultishipping.com)**
-- **Purpose**: Plugin registration, license validation, and proxy service for downloading shipping labels when direct API access fails.
-- **Data sent**: 
-  - Registration: Email address, site URL, plugin version
-  - Label download proxy: Label URL from carrier API (only when direct download fails)
-  - Deactivation feedback: Optional feedback data if user chooses to provide it
-- **When**: 
-  - During plugin activation (registration)
-  - When direct label download from carrier APIs fails (fallback proxy)
-  - When plugin is deactivated and user provides feedback (optional)
+- **Purpose**: Plugin registration and license validation; free-trial label generation and quota management; fallback label downloads; product usage and reliability statistics; optional deactivation feedback.
+- **Data sent**:
+  - Registration: The email address submitted during setup, site URL, whether carrier settings already exist, and a persistent installation identifier. License-related requests also include the license key where applicable.
+  - Free-trial label generation: Setup email address, selected carrier and label format, and the carrier request needed to create the shipment. Depending on the carrier, this includes sender and recipient names, addresses, email addresses and phone numbers, parcel weight and dimensions, delivery service and pickup-point details, shipment references, and carrier account/authentication fields. WCMultiShipping forwards this request to the selected carrier and returns the carrier response, label PDF and remaining trial allowance.
+  - Label download fallback: The carrier label URL when a direct download fails.
+  - Usage statistics: A persistent, randomly generated installation identifier; event identifier and UTC timestamp; plugin version; major WordPress, WooCommerce and PHP versions; locale; Free/Pro package status; and whether a license key is present. Events describe installation observation, onboarding, carrier configuration and credential-test outcomes, rate previews, settings changes, Pro feature views/clicks, Pro activation where applicable, and label-generation success or failure. Event properties include the carrier, setup step, result/error category, package tier, generation direction and failure stage where relevant. These telemetry events do not include customer names, email addresses, postal addresses, order identifiers, carrier credentials or license-key values. The installation identifier is also sent with registration requests, allowing usage events to be associated with the registered installation.
+  - Deactivation feedback: Optional feedback submitted by the administrator.
+- **When**:
+  - Registration is sent when the administrator submits the setup email; license requests are sent when the corresponding license actions are used.
+  - Free-trial generation requests are sent when an administrator requests a trial label, while an allowance remains.
+  - Fallback downloads occur only when direct label downloads fail.
+  - Usage events are sent automatically on activation, the first observed administration visit, and the corresponding plugin actions. Duplicate installation events are suppressed. Failed telemetry deliveries may be retried during subsequent administration visits or events.
+  - Deactivation feedback is sent only if the administrator chooses to submit it.
+- **Transport**: Registration, free-trial label generation and telemetry requests use HTTPS.
 - **Service provider**: WCMultiShipping
 - **Terms of service**: https://www.wcmultishipping.com/terms-of-service/
 - **Privacy policy**: https://www.wcmultishipping.com/privacy-policy/
@@ -131,6 +136,17 @@ We provide a detailed setup guide on our website. You can follow the steps here:
 3. Chronopost shipping methods configuration
 
 == Changelog ==
+
+= 3.0.7 - October 2026 =
+Added a limited free trial for Chronopost and Mondial Relay label generation through WCMultiShipping, with quota and carrier-error handling.
+Improved parcel weights, unit conversion, shipping-rate calculations, Chronopost Classic Fresh and Monaco handling.
+Hardened Chronopost label deletion with permission checks, validated order ownership and scoped cleanup.
+Improved Chronopost tracking selection, status handling and processing queues.
+Improved order-list counters, carrier settings, existing-installation onboarding and asynchronous pickup-point handling.
+Hardened private log storage and filtering of sensitive log data.
+Added installation, upgrade and label-generation usage events, stable event identifiers and bounded event-history retention.
+Switched registration requests to HTTPS and added the installation identifier to registration data.
+Updated the external-service data disclosure and declared WordPress compatibility to 7.1.
 
 = 3.0.6 - July 2026 =
 Mondial Relay phone normalization fix for label generation

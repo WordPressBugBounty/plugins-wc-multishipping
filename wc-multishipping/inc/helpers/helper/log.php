@@ -17,7 +17,7 @@ add_action('init', 'wms_remove_legacy_logs', 0);
 
 function wms_log_platform_allows_private_storage($family)
 {
-    return strncasecmp($family, 'WIN', 3) !== 0;
+    return strncasecmp($family, 'WIN', 3) !== 0 && strncasecmp($family, 'CYGWIN', 6) !== 0;
 }
 
 function wms_log_path_is_within($path, $root)

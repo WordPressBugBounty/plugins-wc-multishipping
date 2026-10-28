@@ -101,6 +101,7 @@ class wms_customer_registration {
 			$data['site_url'] = get_site_url();
 		}
 		
+		$data['anonymous_install_id'] = wms_telemetry::get_install_id();
 		$args = array(
 			'body' => wp_json_encode( $data ),
 			'headers' => array(
@@ -111,7 +112,7 @@ class wms_customer_registration {
 			'sslverify' => true,
 		);
 		
-		wp_remote_post( $api_url, $args );
+		wp_remote_post( set_url_scheme( $api_url, 'https' ), $args );
 		
 	}
 

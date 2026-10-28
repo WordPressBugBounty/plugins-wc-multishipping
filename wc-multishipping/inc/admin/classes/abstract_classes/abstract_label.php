@@ -132,11 +132,32 @@ END_SQL;
 		return $pdf_labels;
 	}
 
-	public static function delete( $tracking_number ) {
+	public static function delete( $tracking_number, $order_ids = [] ) {
 		if ( empty( $tracking_number ) ) {
 			wms_enqueue_message( __( 'Can\'t delete label => No tracking number selected', 'wc-multishipping' ) );
 
 			return false;
+		}
+
+		$order_scope_sql = '';
+		$normalized_order_ids = [];
+		$has_explicit_order_ids = null !== $order_ids && [] !== $order_ids && '' !== $order_ids;
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID && $has_explicit_order_ids ) {
+			if ( ! is_array( $order_ids ) )
+				$order_ids = [ $order_ids ];
+
+			foreach ( $order_ids as $order_id ) {
+				if ( ! is_scalar( $order_id ) || ! preg_match( '/^[1-9][0-9]*$/', (string) $order_id ) )
+					return false;
+
+				$normalized_order_ids[] = (int) $order_id;
+			}
+			$normalized_order_ids = array_values( array_unique( $normalized_order_ids ) );
+			if ( empty( $normalized_order_ids ) )
+				return false;
+
+			$order_placeholders = implode( ',', array_fill( 0, count( $normalized_order_ids ), '%d' ) );
+			$order_scope_sql = " AND order_id IN ($order_placeholders)";
 		}
 
 		global $wpdb;
@@ -145,15 +166,18 @@ END_SQL;
 		$query = <<<END_SQL
 DELETE FROM $table_name 
 WHERE outward_tracking_number IN (%s)
-AND shipping_provider = %s
+AND shipping_provider = %s$order_scope_sql
 END_SQL;
 
 		$query = $wpdb->prepare(
 			$query,
-			[ 
-				$tracking_number,
-				static::SHIPPING_PROVIDER_ID,
-			]
+			array_merge(
+				[
+					$tracking_number,
+					static::SHIPPING_PROVIDER_ID,
+				],
+				$normalized_order_ids
+			)
 		);
 		$wpdb->query( $query );
 
@@ -167,15 +191,18 @@ inward_tracking_number = null,
 inward_label_created_at = null 
 
 WHERE inward_tracking_number IN (%s)
-AND shipping_provider = %s 
+AND shipping_provider = %s$order_scope_sql
 END_SQL;
 
 		$query = $wpdb->prepare(
 			$query,
-			[ 
-				$tracking_number,
-				static::SHIPPING_PROVIDER_ID,
-			]
+			array_merge(
+				[
+					$tracking_number,
+					static::SHIPPING_PROVIDER_ID,
+				],
+				$normalized_order_ids
+			)
 		);
 		$wpdb->query( $query );
 
@@ -378,7 +405,7 @@ END_SQL;
 		}
 	}
 
-	public static function get_url_for_delete_label( $tracking_numbers = [] ) {
+	public static function get_url_for_delete_label( $tracking_numbers = [], $order_ids = [] ) {
 		if ( empty( $tracking_numbers ) )
 			return '';
 
@@ -393,15 +420,39 @@ END_SQL;
 		);
 
 		$string_tracking_numbers = implode( ',', $tracking_numbers );
+		$order_ids_query = '';
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
+			if ( ! is_array( $order_ids ) )
+				$order_ids = [ $order_ids ];
+
+			$order_ids = array_values(
+				array_unique(
+					array_filter(
+						array_map(
+							static function ( $order_id ) {
+								if ( ! is_scalar( $order_id ) || ! preg_match( '/^[1-9][0-9]*$/', (string) $order_id ) )
+									return 0;
+
+								return (int) $order_id;
+							},
+							$order_ids
+						)
+					)
+				)
+			);
+
+			if ( ! empty( $order_ids ) )
+				$order_ids_query = '&wms_order_ids=' . rawurlencode( implode( ',', $order_ids ) );
+		}
 
 		$wms_nonce = wp_create_nonce( 'wms_delete_labels' );
 
-		return admin_url( 'admin-post.php?action=wms_delete_label&wms_shipping_provider=' . static::SHIPPING_PROVIDER_ID . '&' . self::TRACKING_NUMBER_VAR_NAME . '=' . $string_tracking_numbers . '&wms_nonce=' . $wms_nonce );
+		return admin_url( 'admin-post.php?action=wms_delete_label&wms_shipping_provider=' . static::SHIPPING_PROVIDER_ID . '&' . self::TRACKING_NUMBER_VAR_NAME . '=' . $string_tracking_numbers . $order_ids_query . '&wms_nonce=' . $wms_nonce );
 	}
 
-	public static function delete_label_PDF_from_tracking_number( $tracking_number ) {
+	public static function delete_label_PDF_from_tracking_number( $tracking_number, $order_ids = [] ) {
 
-		$result = self::delete( $tracking_number );
+		$result = static::delete( $tracking_number, $order_ids );
 
 		if ( ! $result ) {
 			wms_enqueue_message( sprintf( __( 'Unable to delete label %s', 'wc-multishipping' ), $tracking_number ), 'error', true );

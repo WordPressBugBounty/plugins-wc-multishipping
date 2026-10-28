@@ -102,52 +102,144 @@ class chronopost_order extends abstract_order {
 		chronopost_parcel::merge_tracking_order_queue( $matching_ids );
 	}
 
-	public static function delete_label_meta_from_tracking_numbers( $tracking_numbers ) {
-		if ( empty( $tracking_numbers ) ) {
-			wms_enqueue_message( __( 'Unable to delete => Nothing to delete', 'wc-multishipping' ) );
+	public static function delete_label_meta_from_tracking_numbers( $tracking_numbers, $order_ids = [], &$tracking_order_ids = null ) {
+		if ( ! is_array( $tracking_numbers ) )
+			$tracking_numbers = [ $tracking_numbers ];
 
-			return false;
+		$normalized_tracking_numbers = [];
+		foreach ( $tracking_numbers as $tracking_number ) {
+			if ( ! is_scalar( $tracking_number ) )
+				return false;
+
+			$tracking_number = trim( (string) $tracking_number );
+			if ( '' === $tracking_number )
+				return false;
+
+			$normalized_tracking_numbers[] = $tracking_number;
 		}
-
-		$integration_helper = static::get_integration_helper();
-		$label_class = $integration_helper->get_label_class();
-
-
-		$label_entries = $label_class::get_info_from_tracking_numbers( $tracking_numbers );
-		if ( empty( $label_entries ) || ! is_array( $label_entries ) )
+		$normalized_tracking_numbers = array_values( array_unique( $normalized_tracking_numbers ) );
+		if ( empty( $normalized_tracking_numbers ) )
 			return false;
 
-		$label_type = [ '_wms_outward_parcels', '_wms_inward_parcels' ];
-		foreach ( $label_entries as $one_label_entry ) {
+		$has_explicit_order_ids = null !== $order_ids && [] !== $order_ids && '' !== $order_ids;
+		if ( $has_explicit_order_ids ) {
+			if ( ! is_array( $order_ids ) )
+				$order_ids = [ $order_ids ];
 
-			if ( empty( $one_label_entry->order_id ) )
-				continue;
-			$order_id = $one_label_entry->order_id;
+			$normalized_order_ids = [];
+			foreach ( $order_ids as $order_id ) {
+				if ( ! is_scalar( $order_id ) || ! preg_match( '/^[1-9][0-9]*$/', (string) $order_id ) )
+					return false;
 
-			$order = wc_get_order( $order_id );
-			$shipment_data = $order->get_meta( '_wms_chronopost_shipment_data', true );
-			if ( empty( $shipment_data ) )
-				continue;
+				$normalized_order_ids[] = (int) $order_id;
+			}
+			$normalized_order_ids = array_values( array_unique( $normalized_order_ids ) );
+			if ( empty( $normalized_order_ids ) )
+				return false;
+		} else {
+			$integration_helper = static::get_integration_helper();
+			$label_class = $integration_helper->get_label_class();
+			$label_entries = $label_class::get_info_from_tracking_numbers( $normalized_tracking_numbers );
+			if ( empty( $label_entries ) || ! is_array( $label_entries ) )
+				return false;
 
-			foreach ( $label_type as $one_label_type ) {
-				if ( empty( $shipment_data[ $one_label_type ]['_wms_parcels'] ) )
+			$normalized_order_ids = [];
+			foreach ( $label_entries as $label_entry ) {
+				if ( ! is_object( $label_entry ) || ! isset( $label_entry->order_id ) || ! is_scalar( $label_entry->order_id ) )
 					continue;
 
-				foreach ( $shipment_data[ $one_label_type ]['_wms_parcels'] as $one_key => $one_parcel ) {
+				$order_id = (string) $label_entry->order_id;
+				if ( preg_match( '/^[1-9][0-9]*$/', $order_id ) )
+					$normalized_order_ids[] = (int) $order_id;
+			}
+			$normalized_order_ids = array_values( array_unique( $normalized_order_ids ) );
+			if ( empty( $normalized_order_ids ) )
+				return false;
+		}
 
-					if ( in_array( $one_parcel['_wms_parcel_skybill_number'], $tracking_numbers ) ) {
+		$requested_tracking_numbers = array_fill_keys( $normalized_tracking_numbers, false );
+		$owners_by_tracking_number = array_fill_keys( $normalized_tracking_numbers, [] );
+		$order_updates = [];
+		foreach ( $normalized_order_ids as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( ! is_object( $order ) || ! method_exists( $order, 'get_meta' ) || ! method_exists( $order, 'update_meta_data' ) || ! method_exists( $order, 'save' ) )
+				continue;
 
-						unset( $shipment_data[ $one_label_type ]['_wms_parcels'][ $one_key ] );
+			$shipment_data = $order->get_meta( '_wms_chronopost_shipment_data', true );
+			if ( ! is_array( $shipment_data ) )
+				continue;
 
-						if ( '_wms_outward_parcels' == $one_label_type )
-							unset( $shipment_data['_wms_inward_parcels']['_wms_parcels'][ $one_key ] );
-					}
+			$outward_data   = $shipment_data['_wms_outward_parcels'] ?? null;
+			$inward_data    = $shipment_data['_wms_inward_parcels'] ?? null;
+			$outward_parcels = is_array( $outward_data ) ? ( $outward_data['_wms_parcels'] ?? null ) : null;
+			$inward_parcels  = is_array( $inward_data ) ? ( $inward_data['_wms_parcels'] ?? null ) : null;
+			$delete_outward_keys = [];
+			$delete_inward_keys  = [];
 
-					$order->update_meta_data( '_wms_chronopost_shipment_data', $shipment_data );
+			if ( is_array( $outward_parcels ) ) {
+				foreach ( $outward_parcels as $parcel_key => $parcel ) {
+					if ( ! is_array( $parcel ) || ! isset( $parcel['_wms_parcel_skybill_number'] ) || ! is_scalar( $parcel['_wms_parcel_skybill_number'] ) )
+						continue;
+
+					$tracking_number = trim( (string) $parcel['_wms_parcel_skybill_number'] );
+					if ( ! array_key_exists( $tracking_number, $requested_tracking_numbers ) )
+						continue;
+
+					$requested_tracking_numbers[$tracking_number] = true;
+					if ( ! in_array( $order_id, $owners_by_tracking_number[$tracking_number], true ) )
+						$owners_by_tracking_number[$tracking_number][] = $order_id;
+					$delete_outward_keys[$parcel_key] = true;
+					if ( is_array( $inward_parcels ) && array_key_exists( $parcel_key, $inward_parcels ) )
+						$delete_inward_keys[$parcel_key] = true;
 				}
 			}
+
+			if ( is_array( $inward_parcels ) ) {
+				foreach ( $inward_parcels as $parcel_key => $parcel ) {
+					if ( ! is_array( $parcel ) || ! isset( $parcel['_wms_parcel_skybill_number'] ) || ! is_scalar( $parcel['_wms_parcel_skybill_number'] ) )
+						continue;
+
+					$tracking_number = trim( (string) $parcel['_wms_parcel_skybill_number'] );
+					if ( ! array_key_exists( $tracking_number, $requested_tracking_numbers ) )
+						continue;
+
+					$requested_tracking_numbers[$tracking_number] = true;
+					if ( ! in_array( $order_id, $owners_by_tracking_number[$tracking_number], true ) )
+						$owners_by_tracking_number[$tracking_number][] = $order_id;
+					$delete_inward_keys[$parcel_key] = true;
+				}
+			}
+
+			if ( empty( $delete_outward_keys ) && empty( $delete_inward_keys ) )
+				continue;
+
+			foreach ( array_keys( $delete_outward_keys ) as $parcel_key )
+				unset( $shipment_data['_wms_outward_parcels']['_wms_parcels'][$parcel_key] );
+			foreach ( array_keys( $delete_inward_keys ) as $parcel_key )
+				unset( $shipment_data['_wms_inward_parcels']['_wms_parcels'][$parcel_key] );
+
+			$order_updates[$order_id] = [
+				'order'         => $order,
+				'shipment_data' => $shipment_data,
+			];
 		}
-		$order->save();
+
+		foreach ( $requested_tracking_numbers as $was_found ) {
+			if ( ! $was_found )
+				return false;
+		}
+		if ( empty( $order_updates ) )
+			return false;
+
+		foreach ( $order_updates as $order_update ) {
+			$order_update['order']->update_meta_data( '_wms_chronopost_shipment_data', $order_update['shipment_data'] );
+			$save_result = $order_update['order']->save();
+			if ( false === $save_result || ( function_exists( 'is_wp_error' ) && is_wp_error( $save_result ) ) )
+				return false;
+		}
+
+		if ( null !== $tracking_order_ids )
+			$tracking_order_ids = $owners_by_tracking_number;
 
 		return true;
 	}

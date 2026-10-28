@@ -425,7 +425,7 @@ class wms_orders_list_table extends \WP_List_Table {
 									$one_label->tracking_number,
 										$label_class::LABEL_FORMAT_PDF
 								) . ' ></span>' . '
-                        <span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number ) . '></span>' . '
+						<span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
                         </span>
                         <br>';
 					} else {
@@ -438,7 +438,7 @@ class wms_orders_list_table extends \WP_List_Table {
 									$one_label->tracking_number,
 										$label_class::LABEL_FORMAT_PDF
 								) . '></span>' . '
-							<span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number ) . '></span>' . '
+							<span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
 						</span>
 						<br>';
 					}
@@ -480,14 +480,14 @@ class wms_orders_list_table extends \WP_List_Table {
 		return 'data-link="' . wms_display_value( $outward_label_print_link ) . '" data-label-type="outward" ' . 'data-format="' . wms_display_value( $format ) . '" ' . 'title="' . esc_html__( 'Print label', 'wc-multishipping' ) . '"';
 	}
 
-	protected function get_label_deletion_attr( $tracking_number ) {
+	protected function get_label_deletion_attr( $tracking_number, $order_id = 0 ) {
 		if ( empty( $tracking_number ) )
 			return '';
 
 		$helper_class = $this->helper_class;
 		$label_class = $helper_class->get_label_class();
 
-		$outward_label_delete_link = $label_class::get_url_for_delete_label( $tracking_number );
+		$outward_label_delete_link = $label_class::get_url_for_delete_label( $tracking_number, $order_id );
 		if ( empty( $outward_label_delete_link ) )
 			return '';
 
@@ -626,6 +626,6 @@ END_PRINT_SCRIPT;
 		}
 		$label_class = $helper_class->get_label_class();
 
-		wp_redirect( $label_class::get_url_for_delete_label( $tracking_numbers ) );
+		wp_redirect( $label_class::get_url_for_delete_label( $tracking_numbers, $order_ids ) );
 	}
 }
