@@ -3,6 +3,7 @@
 namespace WCMultiShipping\inc\admin\classes\abstract_classes;
 
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use WCMultiShipping\inc\admin\classes\config\config_class;
 use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
 
 abstract class abstract_order {
@@ -490,6 +491,14 @@ abstract class abstract_order {
 		if ( empty( $order ) || ! isset( $is_return_order ) )
 			return false;
 
+		if ( wms_is_pro_package() ) {
+			$license = config_class::is_license_valid();
+			if ( empty( $license->status ) ) {
+				wms_enqueue_message( __( 'Unable to generate label : ', 'wc-multishipping' ) . $license->message, 'error' );
+				return false;
+			}
+		}
+
 		$labels_information = static::get_labels_from_order( $order->get_id() );
 		if ( empty( $labels_information ) && $is_return_order ) {
 			wms_enqueue_message( sprintf( __( 'Inward label can not be generated for order n°%s as the order has not been sent yet', 'wc-multishipping' ), $order->get_id() ), 'error' );
@@ -506,6 +515,11 @@ abstract class abstract_order {
 			'plan_tier' => wms_is_pro_package() ? 'pro' : 'free',
 			'direction' => $is_return_order ? 'return' : 'outward',
 		];
+		if ( ! wms_is_pro_package() && in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true )
+			&& ! wms_free_label_proxy_client::begin_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
+			wms_enqueue_message( __( 'Unable to prepare this label request. Please try again.', 'wc-multishipping' ), 'error' );
+			return false;
+		}
 		if ( ! $parcel_class::register_parcels_from_order( $order, $is_return_order ) ) {
 			$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, [ 'failure_stage' => 'carrier_registration' ] ) );
 			return false;
@@ -517,11 +531,22 @@ abstract class abstract_order {
 		$telemetry::track( 'shipping_label_generation_completed', $properties );
 
 		if ( ! wms_is_pro_package() ) {
+			if ( in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true ) ) {
+				wms_free_label_proxy_client::complete_operation();
+			}
 			( new wms_free_label_proxy_client() )->clear_label_pdfs();
 		}
 
 		wms_enqueue_message( __( 'Label successfully generated', 'wc-multishipping' ) );
 
+
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			$shipment = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
+			$outward = $shipment['_wms_outward_parcels'] ?? [];
+			if ( 'v2' === ( $outward['_wms_label_api_version'] ?? '' ) && 'sandbox' === ( $outward['_wms_label_environment'] ?? '' ) ) {
+				return true;
+			}
+		}
 
 
 		return true;
@@ -563,6 +588,10 @@ abstract class abstract_order {
 		return $tracking_numbers;
 	}
 
+	protected static function get_label_order_scope( $order_id ) {
+		return 'mondial_relay' === static::SHIPPING_PROVIDER_ID ? (int) $order_id : null;
+	}
+
 	public static function get_labels_from_order( $order_id, $is_return_order = false ) {
 
 		$tracking_numbers = self::get_tracking_numbers_from_order( $order_id, $is_return_order );
@@ -572,12 +601,13 @@ abstract class abstract_order {
 		$integration_helper = static::get_integration_helper();
 		$label_class = $integration_helper->get_label_class();
 		$labels = [];
+		$label_order_scope = static::get_label_order_scope( $order_id );
 
 		foreach ( $tracking_numbers as $one_tracking_number ) {
 			if ( empty( $one_tracking_number ) )
 				continue;
 
-			$label_information = $label_class::get_info_from_tracking_numbers( $one_tracking_number );
+			$label_information = null === $label_order_scope ? $label_class::get_info_from_tracking_numbers( $one_tracking_number ) : $label_class::get_info_from_order( $one_tracking_number, $label_order_scope );
 			if ( empty( $label_information ) )
 				continue;
 

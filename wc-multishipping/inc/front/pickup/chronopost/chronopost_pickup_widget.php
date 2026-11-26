@@ -78,7 +78,7 @@ class chronopost_pickup_widget extends abstract_pickup_widget
 
 
         $pickup_points = [];
-        $raw_points = is_array($result->listePointRelais) ? $result->listePointRelais : [$result->listePointRelais];
+        $raw_points = empty($result->listePointRelais) ? [] : (is_array($result->listePointRelais) ? $result->listePointRelais : [$result->listePointRelais]);
 
         foreach ($raw_points as $one_pickup) {
             $additional_pickup = [

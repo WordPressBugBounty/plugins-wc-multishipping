@@ -38,6 +38,7 @@ class chronopost_settings extends abstract_settings {
 		wp_localize_script( 'wms_chronopost_settings', 'wmsSettings', [
 			'ajaxurl'             => admin_url( 'admin-ajax.php' ),
 			'pro_nonce'           => wp_create_nonce( 'wms_chronopost_pro_nonce' ),
+			'settings_nonce'      => wp_create_nonce( self::SETTINGS_NONCE_ACTION ),
 			'i18n_generating'     => __( 'Generating keys…', 'wc-multishipping' ),
 			'i18n_revoking'       => __( 'Disconnecting…', 'wc-multishipping' ),
 			'i18n_connecting'     => __( 'Opening Chronopost Pro…', 'wc-multishipping' ),
@@ -168,6 +169,13 @@ class chronopost_settings extends abstract_settings {
 				"id" => "wms_chronopost_section_pickup_points",
 				"type" => "title",
 				"title" => __( "Pickup Points Map", "wc-multishipping" ),
+			],
+			[
+				"id" => "wms_chronopost_relais_exclude_lockers",
+				"type" => "checkbox",
+				"title" => __( "Chrono Relais 13 : exclure les consignes", "wc-multishipping" ),
+				"desc" => __( "Proposer uniquement les relais commerçants Pickup, sans consignes automatiques (Lockers / Pickup Station). Ce réglage concerne uniquement Chrono Relais 13, pour toutes ses zones de livraison.", "wc-multishipping" ),
+				"default" => "no",
 			],
 			[ 
 				"id" => "wms_chronopost_section_pickup_points_map_type",
@@ -820,7 +828,7 @@ class chronopost_settings extends abstract_settings {
 	public function wms_chronopost_test_credentials_ajax() {
 		if ( ! current_user_can( 'administrator' ) )
 			exit;
-
+		$this->wms_verify_settings_nonce();
 
 		$account_number = wms_get_var( 'string', 'account_number', '' );
 		$account_password = wms_get_var( 'string', 'account_password', '' );

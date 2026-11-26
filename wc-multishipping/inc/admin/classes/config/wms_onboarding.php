@@ -593,7 +593,6 @@ class wms_onboarding {
 			],
 			'mondial_relay' => [
 				'customer_code' => get_option( 'wms_mondial_relay_customer_code', '' ),
-				'private_key' => get_option( 'wms_mondial_relay_private_key', '' ),
 				'has_saved_private_key' => '' !== trim( (string) get_option( 'wms_mondial_relay_private_key', '' ) ),
 				'brand_code' => get_option( 'wms_mondial_relay_brand_code', '' ),
 			],
@@ -828,6 +827,8 @@ class wms_onboarding {
 		wms_enqueue_message( __( 'Your carrier connection settings have been saved.', 'wc-multishipping' ), 'success' );
 		self::redirect_to_wizard( self::STEP_ADDRESSES );
 	}
+
+
 
 	private static function save_address_step() {
 		$draft = self::get_draft();

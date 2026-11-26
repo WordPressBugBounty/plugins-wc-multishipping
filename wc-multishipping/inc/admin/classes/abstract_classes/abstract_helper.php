@@ -192,35 +192,59 @@ abstract class abstract_helper {
 
 
 	public function save_admin_shipping_method_selection( $post_id ) {
-		if ( 'shop_order' != get_post_type( $post_id ) && 'shop_order_placehold' != get_post_type( $post_id ) )
+		$nonce = $_POST['wms_admin_shipping_method_nonce'] ?? '';
+		if ( ! is_admin() || ! is_string( $nonce ) || '' === $nonce
+			|| ! current_user_can( 'edit_shop_order', $post_id )
+			|| ! wp_verify_nonce( wp_unslash( $nonce ), 'wms_admin_shipping_method_selection_' . $post_id ) ) {
 			return;
+		}
 
 		$order = wc_get_order( $post_id );
-		$order_class = static::get_order_class();
-
-		$new_method = wms_get_var( 'string', 'wms_shipping_method_to_select', '' );
-		$wms_pickup_info = wms_get_var( 'string', 'wms_pickup_info', '' );
-		$wms_pickup_point = wms_get_var( 'cmd', 'wms_pickup_point', '' );
-		$wms_order_item_id = wms_get_var( 'int', 'wms_order_item_id', '' );
-
-		if ( ! array_key_exists( $new_method, $order_class::AVAILABLE_SHIPPING_METHODS ) )
+		if ( ! $order instanceof \WC_Order || 'shop_order' !== $order->get_type() ) {
 			return;
+		}
 
-		if ( ! is_admin() || empty( $new_method ) ) {
+		$method = $_POST['wms_shipping_method_to_select'] ?? '';
+		$item_id = $_POST['wms_order_item_id'] ?? '';
+		if ( ! is_string( $method ) || ! is_string( $item_id ) || ! preg_match( '/^[1-9][0-9]*$/D', $item_id ) ) {
+			return;
+		}
+
+		$order_class = static::get_order_class();
+		$new_method = wp_unslash( $method );
+		if ( ! array_key_exists( $new_method, $order_class::AVAILABLE_SHIPPING_METHODS ) ) {
+			return;
+		}
+
+		$shipping_items = $order->get_items( 'shipping' );
+		$shipping_item = $shipping_items[ $item_id ] ?? null;
+		if ( ! $shipping_item instanceof \WC_Order_Item_Shipping ) {
 			return;
 		}
 
 		if ( in_array( $new_method, $order_class::ID_SHIPPING_METHODS_RELAY, true ) ) {
-			$relay_info_raw = json_decode( stripslashes( $wms_pickup_info ), true );
-			$relay_info     = null;
+			$pickup_point = $_POST['wms_pickup_point'] ?? '';
+			$pickup_info = $_POST['wms_pickup_info'] ?? '';
+			if ( ! is_string( $pickup_point ) || ! is_string( $pickup_info ) ) {
+				return;
+			}
 
-			if ( is_array( $relay_info_raw ) ) {
-				if ( array_keys( $relay_info_raw ) === range( 0, count( $relay_info_raw ) - 1 ) ) {
-					$pickup_name    = isset( $relay_info_raw[0] ) ? $relay_info_raw[0] : '';
-					$pickup_address = isset( $relay_info_raw[1] ) ? $relay_info_raw[1] : '';
-					$city_zip       = isset( $relay_info_raw[2] ) ? $relay_info_raw[2] : '';
-					$pickup_country = isset( $relay_info_raw[3] ) ? $relay_info_raw[3] : '';
+			$wms_pickup_point = wms_clean_var( wp_unslash( $pickup_point ), 'cmd', 0 );
+			$relay_info = [];
+			if ( '' !== $pickup_info ) {
+				$relay_info = json_decode( wp_unslash( $pickup_info ), true );
+				if ( ! is_array( $relay_info ) || ! $relay_info ) {
+					return;
+				}
 
+				foreach ( $relay_info as $value ) {
+					if ( null !== $value && ! is_string( $value ) && ! is_int( $value ) && ! is_float( $value ) ) {
+						return;
+					}
+				}
+
+				if ( array_keys( $relay_info ) === range( 0, count( $relay_info ) - 1 ) ) {
+					$city_zip       = (string) ( $relay_info[2] ?? '' );
 					$pickup_city    = '';
 					$pickup_zipcode = '';
 
@@ -234,54 +258,50 @@ abstract class abstract_helper {
 						}
 					}
 
-					$relay_info = (object) array(
-						'pickup_name'    => $pickup_name,
-						'pickup_address' => $pickup_address,
+					$relay_info = [
+						'pickup_name'    => $relay_info[0] ?? '',
+						'pickup_address' => $relay_info[1] ?? '',
 						'pickup_city'    => $pickup_city,
 						'pickup_zipcode' => $pickup_zipcode,
-						'pickup_country' => $pickup_country,
-					);
-				} else {
-					$relay_info = (object) $relay_info_raw;
+						'pickup_country' => $relay_info[3] ?? '',
+					];
 				}
-			} elseif ( is_object( $relay_info_raw ) ) {
-				$relay_info = $relay_info_raw;
+
+				$relay_info = array_map( 'sanitize_text_field', $relay_info );
 			}
 
-			if ( $relay_info && is_object( $relay_info ) ) {
-				$relay_info->pickup_id = $wms_pickup_point;
+			if ( 'chronopost_relais' === $new_method
+				&& 'yes' === get_option( 'wms_chronopost_relais_exclude_lockers', 'no' )
+				&& ( empty( $wms_pickup_point ) || empty( $relay_info['pickup_name'] ) ) ) {
+				return;
+			}
+
+			if ( $relay_info ) {
+				$relay_info['pickup_id'] = $wms_pickup_point;
 
 				$order->update_meta_data(
 					'_wms_' . static::SHIPPING_PROVIDER_ID . '_pickup_info',
-					array_map( 'sanitize_text_field', (array) $relay_info )
+					$relay_info
 				);
 
-
-				if ( ! empty( $relay_info->pickup_address ) ) {
-					$order->set_shipping_address_1( $relay_info->pickup_address );
+				if ( ! empty( $relay_info['pickup_address'] ) ) {
+					$order->set_shipping_address_1( $relay_info['pickup_address'] );
 				}
-				if ( ! empty( $relay_info->pickup_zipcode ) ) {
-					$order->set_shipping_postcode( $relay_info->pickup_zipcode );
+				if ( ! empty( $relay_info['pickup_zipcode'] ) ) {
+					$order->set_shipping_postcode( $relay_info['pickup_zipcode'] );
 				}
-				if ( ! empty( $relay_info->pickup_city ) ) {
-					$order->set_shipping_city( $relay_info->pickup_city );
+				if ( ! empty( $relay_info['pickup_city'] ) ) {
+					$order->set_shipping_city( $relay_info['pickup_city'] );
 				}
-				if ( ! empty( $relay_info->pickup_country ) ) {
-					$order->set_shipping_country( $relay_info->pickup_country );
+				if ( ! empty( $relay_info['pickup_country'] ) ) {
+					$order->set_shipping_country( $relay_info['pickup_country'] );
 				}
-				if ( ! empty( $relay_info->pickup_name ) ) {
-					$order->set_shipping_company( $relay_info->pickup_name );
+				if ( ! empty( $relay_info['pickup_name'] ) ) {
+					$order->set_shipping_company( $relay_info['pickup_name'] );
 				}
 
 				$order->save();
 			}
-		}
-
-		$shipping_item = $order->get_item( $wms_order_item_id );
-
-		if ( ! $shipping_item || ! is_a( $shipping_item, 'WC_Order_Item_Shipping' ) ) {
-			error_log( 'Erreur : Élément de livraison introuvable ou invalide.' );
-			return;
 		}
 
 		$shipping_item->set_props( [ 
@@ -305,6 +325,12 @@ abstract class abstract_helper {
 			return;
 
 		$label_class = static::get_label_class();
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			foreach ( $tracking_number as $number ) {
+				$label_class::delete( $number, [ $id ] );
+			}
+			return;
+		}
 		$label_class::delete( $tracking_number );
 	}
 
@@ -379,40 +405,52 @@ abstract class abstract_helper {
 	public function generate_label_PDF() {
 		if ( 1 !== wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_download_label' ) )
 			wp_die( 'You can not do that' );
-		if ( ! current_user_can( 'edit_posts' ) )
-			header( 'HTTP/1.0 401 Unauthorized' );
-
 		$shipping_provider = wms_get_var( 'string', 'wms_shipping_provider', '' );
 		if ( static::SHIPPING_PROVIDER_ID != $shipping_provider )
 			return false;
 
 
 		$tracking_numbers = wms_get_var( 'string', 'wms_tracking_numbers', '' );
-		if ( empty( $tracking_numbers ) )
+		if ( ! is_string( $tracking_numbers ) || '' === $tracking_numbers )
 			wp_die( __( 'Generate label error: A parameter is missing', 'wc-multishipping' ) );
 
 		$label_class = static::get_label_class();
-		$label_class::download_label_PDF( $tracking_numbers );
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			$order_id = wms_get_var( 'string', 'wms_order_id', null );
+			$label_class::download_label_PDF( $tracking_numbers, $order_id );
+		} else {
+			$label_class::download_label_PDF( $tracking_numbers );
+		}
 	}
 
 	public function print_label_PDF() {
 		if ( 1 !== wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_print_labels' ) )
 			wp_die( 'You can not do that' );
-		if ( ! current_user_can( 'edit_posts' ) ) {
-			header( 'HTTP/1.0 401 Unauthorized' );
-		}
-
 		$shipping_provider = wms_get_var( 'string', 'wms_shipping_provider', '' );
 		if ( static::SHIPPING_PROVIDER_ID != $shipping_provider )
 			return false;
 
 		$tracking_numbers = wms_get_var( 'string', 'wms_tracking_numbers', '' );
-		if ( empty( $tracking_numbers ) )
+		if ( ! is_string( $tracking_numbers ) || '' === $tracking_numbers )
 			wp_die( __( 'Print label error: A parameter is missing', 'wc-multishipping' ) );
 
 
 		$label_class = static::get_label_class();
-		$label_class::print_label_PDF( $tracking_numbers );
+		$label_class::print_label_PDF( $tracking_numbers, $this->get_mondial_relay_label_order_scope() );
+	}
+
+	private function get_mondial_relay_label_order_scope() {
+		if ( 'mondial_relay' !== static::SHIPPING_PROVIDER_ID ) {
+			return null;
+		}
+		$order_ids = wms_get_var( 'string', 'wms_order_ids', null );
+		if ( null === $order_ids ) {
+			return null;
+		}
+		if ( ! is_string( $order_ids ) || ! preg_match( '/^[1-9][0-9]*(?:,[1-9][0-9]*)*$/D', $order_ids ) ) {
+			wp_die( __( 'The label order list is invalid.', 'wc-multishipping' ), '', [ 'response' => 400 ] );
+		}
+		return explode( ',', $order_ids );
 	}
 
 	public function delete_label_PDF() {
@@ -438,7 +476,9 @@ abstract class abstract_helper {
 		if ( in_array( '', $tracking_numbers, true ) ) {
 			wp_die( __( 'Unable to delete label: the tracking number list is invalid.', 'wc-multishipping' ), '', [ 'response' => 400 ] );
 		}
-		$tracking_numbers = array_values( array_unique( $tracking_numbers ) );
+		if ( 'mondial_relay' !== static::SHIPPING_PROVIDER_ID ) {
+			$tracking_numbers = array_values( array_unique( $tracking_numbers ) );
+		}
 
 		$order_ids = [];
 		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
@@ -454,8 +494,11 @@ abstract class abstract_helper {
 
 		$order_class = static::get_order_class();
 		$tracking_order_ids = [];
+		$mondial_relay_label_orders = [];
 		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
 			$metadata_deleted = $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers, $order_ids, $tracking_order_ids );
+		} elseif ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			$metadata_deleted = $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers, $this->get_mondial_relay_label_order_scope(), $mondial_relay_label_orders );
 		} else {
 			$metadata_deleted = $order_class::delete_label_meta_from_tracking_numbers( $tracking_numbers );
 		}
@@ -468,6 +511,14 @@ abstract class abstract_helper {
 		}
 
 		$label_class = static::get_label_class();
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			foreach ( $mondial_relay_label_orders as $label_order ) {
+				$label_class::delete_label_PDF_from_tracking_number( $label_order['tracking_number'], [ $label_order['order_id'] ] );
+			}
+			$this->redirect_after_label_delete();
+			return true;
+		}
+
 		foreach ( $tracking_numbers as $one_tracking_number ) {
 			if ( 'chronopost' === static::SHIPPING_PROVIDER_ID ) {
 				$order_ids_for_tracking_number = $tracking_order_ids[$one_tracking_number] ?? [];
@@ -501,18 +552,16 @@ abstract class abstract_helper {
 	public function download_labels_zip() {
 		if ( 1 !== wp_verify_nonce( wms_get_var( 'cmd', 'wms_nonce', '' ), 'wms_download_labels_zip' ) )
 			wp_die( 'You can not do that' );
-		if ( ! current_user_can( 'edit_posts' ) )
-			header( 'HTTP/1.0 401 Unauthorized' );
-
 		$shipping_provider = wms_get_var( 'string', 'wms_shipping_provider', '' );
 		if ( static::SHIPPING_PROVIDER_ID != $shipping_provider )
 			return false;
 
 		$tracking_numbers_param = wms_get_var( 'string', 'wms_tracking_numbers', '' );
-		if ( empty( $tracking_numbers_param ) ) {
+		if ( ! is_string( $tracking_numbers_param ) || '' === $tracking_numbers_param ) {
 			wms_enqueue_message( __( 'Unable to download label => No tracking number found', 'wc-multishipping' ), 'error' );
 
 			wp_redirect( admin_url( 'admin.php?page=wc_wms_view' ) );
+			return false;
 		}
 
 
@@ -524,7 +573,7 @@ abstract class abstract_helper {
 		}
 
 		$label_class = static::get_label_class();
-		$label_class::download_labels_zip( $tracking_numbers );
+		$label_class::download_labels_zip( $tracking_numbers, $this->get_mondial_relay_label_order_scope() );
 	}
 
 	public function register_wms_post_statuses() {

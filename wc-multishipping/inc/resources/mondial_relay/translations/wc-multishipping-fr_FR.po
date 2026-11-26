@@ -1,0 +1,291 @@
+# French translations for the Mondial Relay API V2 settings.
+msgid ""
+msgstr "Project-Id-Version: WCMultiShipping\nPO-Revision-Date: 2026-11-05 00:00+0000\nLast-Translator: WCMultiShipping\nLanguage-Team: French\nLanguage: fr_FR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "This button only tests API V1 pickup-point access. API V2 authentication is checked when creating a sandbox shipment."
+msgstr "Ce bouton vérifie uniquement l’accès aux points relais via l’API V1. Les accès API V2 sont vérifiés lors de la création d’une étiquette de test."
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Label generation API"
+msgstr "API de génération des étiquettes"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V1 (existing accounts)"
+msgstr "API V1 (comptes existants)"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V2 (Connect)"
+msgstr "API V2 (Connect)"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Keep API V1 credentials above for pickup-point maps and tracking. API V2 labels require Pro and separate Connect credentials. Initial support: one outbound parcel; returns are not supported."
+msgstr "Conservez les accès API V1 ci-dessus pour la carte des points relais et le suivi. Les étiquettes API V2 nécessitent la version Pro et des accès Connect distincts. Un seul colis aller est pris en charge ; les retours ne sont pas encore disponibles."
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V2 environment"
+msgstr "Environnement de l’API V2"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Sandbox (test account required)"
+msgstr "Test (sandbox, compte de test requis)"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Production (creates real shipments)"
+msgstr "Production (création d’expéditions réelles)"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Use credentials activated by Mondial Relay for the selected environment. Test labels cannot be used to ship parcels."
+msgstr "Utilisez les accès activés par Mondial Relay pour l’environnement choisi. Les étiquettes de test ne permettent pas d’expédier de colis."
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V2 Customer ID"
+msgstr "Identifiant de marque API V2"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V2 Login"
+msgstr "Identifiant de connexion API V2"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "API V2 Password"
+msgstr "Mot de passe API V2"
+
+#: inc/admin/classes/mondial_relay/mondial_relay_settings.php
+msgid "Leave blank to keep the saved password. Enter credentials here rather than sharing them by email."
+msgstr "Laissez ce champ vide pour conserver le mot de passe enregistré. Saisissez vos accès ici plutôt que de les transmettre par e-mail."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Mondial Relay connection"
+msgstr "Connexion Mondial Relay"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Choose how labels are created and enter the matching account access."
+msgstr "Choisissez le mode de création des étiquettes et saisissez les accès correspondants."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Open Mondial Relay Connect"
+msgstr "Ouvrir Mondial Relay Connect"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "View the setup guide"
+msgstr "Voir le guide de configuration"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "API V2 Connect"
+msgstr "API V2 Connect"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Pro"
+msgstr "Pro"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "API V2 creates one outbound parcel per label. Return shipments are not supported yet."
+msgstr "L’API V2 crée une étiquette pour un colis aller. Les retours ne sont pas encore pris en charge."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Sandbox credentials are for test shipments only. Test labels cannot be used to ship parcels."
+msgstr "Les accès sandbox servent uniquement aux expéditions de test. Les étiquettes de test ne permettent pas d’expédier de colis."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Production creates real shipments and must use credentials activated for production."
+msgstr "La production crée de vraies expéditions. Utilisez les accès activés pour la production."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "API V1 access is still required for the pickup-point map and tracking. It is separate from API V2 access."
+msgstr "Les accès API V1 restent nécessaires pour la carte des relais et le suivi. Ils sont distincts des accès V2."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "API V1 access"
+msgstr "Accès API V1"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Pickup-point map and tracking — API V1 access"
+msgstr "Carte des relais et suivi — accès API V1"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Filled in"
+msgstr "Renseignés"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Needs information"
+msgstr "À renseigner"
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "Get sandbox and production access separately in Mondial Relay Connect. Select the matching environment, enter its credentials, then save this page."
+msgstr "Récupérez séparément les accès sandbox et production dans Mondial Relay Connect. Sélectionnez l’environnement correspondant, saisissez ses accès, puis enregistrez cette page."
+
+#: inc/admin/partials/settings/mondial_relay_connection.php
+msgid "The test button checks API V1 pickup-point access only; it does not validate API V2 credentials."
+msgstr "Le bouton de test vérifie uniquement les accès API V1 aux points relais ; il ne valide pas les accès API V2."
+
+msgid "Leave blank to keep the saved secret."
+msgstr "Laissez ce champ vide pour conserver la valeur déjà enregistrée."
+
+msgid "Choose the API for your labels. Find your credentials in Connect under Administration → API configuration."
+msgstr "Choisissez l’API utilisée pour vos étiquettes. Vos accès se trouvent dans Connect, sous Administration → Configuration des API."
+
+msgid "Find your API V1 customer code, private key and brand code in Connect, then save your changes."
+msgstr "Retrouvez votre code client, votre clé privée et votre code marque API V1 dans Connect, puis enregistrez vos modifications."
+
+msgid "Start with your API V2 test access from Connect. Select the test environment, enter the matching credentials and save your changes."
+msgstr "Pour commencer, utilisez les accès API V2 de test fournis dans Connect. Choisissez le mode Test, renseignez les accès correspondants et enregistrez vos modifications."
+
+msgid "Test API V1 access"
+msgstr "Tester les accès API V1"
+
+msgid "Test (sandbox)"
+msgstr "Test (sandbox)"
+
+msgid "Production"
+msgstr "Production"
+
+msgid "API V2 Connect access (Pro)"
+msgstr "Identifiants API V2 Connect (version Pro)"
+
+msgid "API V2 access"
+msgstr "Accès API V2"
+
+msgid "Only fill this in if Mondial Relay has provided you with these credentials."
+msgstr "À remplir uniquement si Mondial Relay vous a fourni ces accès."
+
+msgid "Leave blank to keep the saved value."
+msgstr "Laissez vide pour conserver la valeur enregistrée."
+
+msgid "Test access"
+msgstr "Tester les accès"
+
+msgid "Environment"
+msgstr "Environnement"
+
+msgid "Brand identifier"
+msgstr "Identifiant de marque"
+
+msgid "Connection login"
+msgstr "Identifiant de connexion"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Only fill in production credentials provided by Mondial Relay."
+msgstr "À remplir uniquement avec les accès de production fournis par Mondial Relay."
+
+msgid "Verify access"
+msgstr "Vérifier les accès"
+
+msgid "Production access recognised. No shipment was created. Delivery services and label creation still depend on your Mondial Relay contract."
+msgstr "Accès de production reconnus. Aucune expédition créée. Les services disponibles dépendent de votre contrat Mondial Relay."
+
+msgid "These credentials provide test access only. Production credentials are required to create labels. No shipment was created."
+msgstr "Accès de test détectés. Renseignez vos accès de production pour générer des étiquettes. Aucune expédition créée."
+
+msgid "Mondial Relay rejected these credentials. Check the customer ID, login and password. No shipment was created."
+msgstr "Accès refusés par Mondial Relay. Vérifiez vos identifiants et votre mot de passe. Aucune expédition créée."
+
+msgid "Enter a valid Mondial Relay API V2 customer ID, login and password before checking access."
+msgstr "Renseignez les trois accès API V2 pour les vérifier."
+
+msgid "Unable to verify Mondial Relay access right now. Try again later. No shipment was created."
+msgstr "Vérification indisponible. Réessayez plus tard. Aucune expédition créée."
+
+msgid "Test account detected. Enter your production credentials."
+msgstr "Compte de test détecté. Renseignez vos accès de production."
+
+msgid "Verification failed. Check your Mondial Relay production credentials."
+msgstr "Vérification échouée. Vérifiez vos accès de production Mondial Relay."
+
+msgid "You are not allowed to verify these credentials."
+msgstr "Vous ne pouvez pas vérifier ces accès."
+
+msgid "This page has expired. Reload it before verifying your credentials."
+msgstr "Cette page a expiré. Rechargez-la avant de vérifier vos accès."
+
+msgid "The PHP SOAP extension is required to verify API V1 access."
+msgstr "L’extension PHP SOAP est nécessaire pour vérifier les accès API V1."
+
+msgid "Only fill in credentials provided by Mondial Relay. Production is selected by default; choose Test to try the integration."
+msgstr "À remplir uniquement si Mondial Relay vous a fourni ces accès. Production par défaut ; choisissez Test pour essayer."
+
+msgid "Test labels cannot be used to ship parcels."
+msgstr "Les étiquettes de test ne permettent pas d’expédier de colis."
+
+msgid "Test access recognised. Test labels cannot be used to ship parcels. No shipment was created."
+msgstr "Accès de test reconnus. Les étiquettes de test ne permettent pas d’expédier de colis. Aucune expédition créée."
+
+msgid "Production access recognised. Select Production or enter your test credentials. No shipment was created."
+msgstr "Accès de production reconnus. Choisissez Production ou renseignez vos accès de test. Aucune expédition créée."
+
+msgid "Use V1 for pickup points and tracking. If Mondial Relay provided V2 access, add it to generate your labels with V2; otherwise labels use V1."
+msgstr "Renseignez vos accès V1 pour les relais et le suivi. Si Mondial Relay vous a fourni des accès V2, ajoutez-les pour vos étiquettes. Sinon, elles utiliseront la V1."
+
+msgid "Pickup points and tracking"
+msgstr "Carte des relais et suivi"
+
+msgid "Labels · optional, if supplied by Mondial Relay"
+msgstr "Étiquettes · facultatif, si fourni par Mondial Relay"
+
+msgid "Find your credentials in Mondial Relay Connect, under Administration → API configuration."
+msgstr "Retrouvez vos accès dans Mondial Relay Connect, sous Administration → Configuration des API."
+
+msgid "Enter your Mondial Relay V1 credentials to connect pickup points, tracking and labels."
+msgstr "Renseignez vos accès Mondial Relay pour les relais, le suivi et les étiquettes."
+
+msgid "Keep your V1 access for pickup points and tracking. Add V2 access only if provided by Mondial Relay."
+msgstr "Conservez vos accès V1 pour les relais et le suivi. Ajoutez la V2 uniquement si Mondial Relay vous a fourni ces accès."
+
+msgid "Pickup points, tracking and labels without V2"
+msgstr "Relais, suivi et étiquettes sans V2"
+
+msgid "Optional · label generation"
+msgstr "Facultatif · génération des étiquettes"
+
+msgid "Mondial Relay brand code"
+msgstr "Code marque"
+
+msgid "API connection identifier"
+msgstr "Identifiant de connexion"
+
+msgid "API connection password"
+msgstr "Mot de passe"
+
+msgid "Saved key — leave blank to keep it"
+msgstr "Clé enregistrée — laissez vide pour la conserver"
+
+msgid "Saved password — leave blank to keep it"
+msgstr "Mot de passe enregistré — laissez vide pour le conserver"
+
+msgid "For real shipments."
+msgstr "Pour vos envois réels."
+
+msgid "Test mode: labels cannot be used to ship parcels."
+msgstr "Mode test : ces étiquettes ne permettent pas d’expédier de colis."
+
+msgid "A Mondial Relay production label request is pending reconciliation. Check Mondial Relay Connect before trying again to avoid a duplicate shipment."
+msgstr "Une demande d’étiquette en production reste à vérifier. Consultez Mondial Relay Connect avant toute nouvelle tentative pour éviter un doublon."
+
+msgid "Verify API V1 access"
+msgstr "Vérifier les accès V1"
+
+msgid "Verify API V2 access"
+msgstr "Vérifier les accès V2"
+
+msgid "Use API V2 to generate labels"
+msgstr "Utiliser l’API V2 pour générer les étiquettes"
+
+msgid "Generate labels with API V2 if Mondial Relay provided these credentials"
+msgstr "Génération des étiquettes avec l’API V2, si Mondial Relay vous a fourni ces identifiants."
+
+#, php-format
+msgid "Find your credentials in %s, under Administration → API configuration."
+msgstr "Retrouvez vos accès dans %s, sous Administration → Configuration des API."
+
+msgid "A Mondial Relay label request is pending reconciliation. Check Mondial Relay Connect before trying again to avoid a duplicate shipment."
+msgstr "Une demande d’étiquette reste à vérifier. Consultez Mondial Relay Connect avant toute nouvelle tentative pour éviter un doublon."
+
+msgid "The Mondial Relay label is already being stored or replaced. Try retrieving it again shortly."
+msgstr "L’étiquette Mondial Relay est en cours d’enregistrement ou de remplacement. Réessayez de la récupérer dans un instant."
+
+msgid "The label order list is invalid."
+msgstr "La liste des commandes associées aux étiquettes est invalide."
+
+msgid "The label tracking number is invalid."
+msgstr "Le numéro de suivi de l’étiquette est invalide."

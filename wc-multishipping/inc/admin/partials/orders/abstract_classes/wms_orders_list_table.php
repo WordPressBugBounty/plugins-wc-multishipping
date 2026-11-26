@@ -420,10 +420,11 @@ class wms_orders_list_table extends \WP_List_Table {
 						$rendered_tracking_numbers_by_orders[ $one_order_id ] .= '
                         <span class="wms__orders_listing__tracking-number" data-tracking-number="' . $one_label->tracking_number . '" data-label-type="outward">' . '
                         <span class="wms__orders_listing__tracking_number--outward">' . $one_label->tracking_number . '</span>' . '
-                        <span class="dashicons dashicons-download wms_download_label" ' . $this->get_label_download_attr( $one_label->tracking_number ) . '></span>' . '
+                        <span class="dashicons dashicons-download wms_download_label" ' . $this->get_label_download_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
                         <span class="dashicons dashicons-printer wms_print_label" ' . $this->get_label_print_attr(
 									$one_label->tracking_number,
-										$label_class::LABEL_FORMAT_PDF
+									$label_class::LABEL_FORMAT_PDF,
+									$one_order_id
 								) . ' ></span>' . '
 						<span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
                         </span>
@@ -433,10 +434,11 @@ class wms_orders_list_table extends \WP_List_Table {
                     	<span class="wms__orders_listing__tracking-number" data-tracking-number="' . $one_label->tracking_number . '" data-label-type="inward">' . '
 							<span class="dashicons dashicons-undo wms__orders_listing__inward_logo"></span>' . '
 							<span class="wms__orders_listing__tracking_number--inward">' . $one_label->tracking_number . '</span>' . '
-							<span class="dashicons dashicons-download wms_download_label" ' . $this->get_label_download_attr( $one_label->tracking_number ) . '></span>' . '
+							<span class="dashicons dashicons-download wms_download_label" ' . $this->get_label_download_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
 							<span class="dashicons dashicons-printer wms_print_label" ' . $this->get_label_print_attr(
 									$one_label->tracking_number,
-										$label_class::LABEL_FORMAT_PDF
+									$label_class::LABEL_FORMAT_PDF,
+									$one_order_id
 								) . '></span>' . '
 							<span class="dashicons dashicons-trash wms_delete_label" ' . $this->get_label_deletion_attr( $one_label->tracking_number, $one_order_id ) . '></span>' . '
 						</span>
@@ -452,28 +454,28 @@ class wms_orders_list_table extends \WP_List_Table {
 	}
 
 
-	protected function get_label_download_attr( $tracking_number ) {
+	protected function get_label_download_attr( $tracking_number, $order_id = null ) {
 		if ( empty( $tracking_number ) )
 			return '';
 
 		$helper_class = $this->helper_class;
 		$label_class = $helper_class->get_label_class();
 
-		$outward_label_download_link = $label_class::get_url_for_download_label( $tracking_number );
+		$outward_label_download_link = $label_class::get_url_for_download_label( $tracking_number, 'mondial_relay' === $label_class::SHIPPING_PROVIDER_ID ? $order_id : null );
 		if ( empty( $outward_label_download_link ) )
 			return '';
 
 		return 'data-link="' . wms_display_value( $outward_label_download_link ) . '" title="' . esc_html__( 'Download label', 'wc-multishipping' ) . '"';
 	}
 
-	protected function get_label_print_attr( $tracking_number, $format ) {
+	protected function get_label_print_attr( $tracking_number, $format, $order_id = null ) {
 		if ( empty( $tracking_number ) || empty( $format ) )
 			return '';
 
 		$helper_class = $this->helper_class;
 		$label_class = $helper_class->get_label_class();
 
-		$outward_label_print_link = $label_class::get_url_for_print_labels( $tracking_number );
+		$outward_label_print_link = $label_class::get_url_for_print_labels( $tracking_number, $order_id );
 		if ( empty( $outward_label_print_link ) )
 			return '';
 
@@ -502,15 +504,17 @@ class wms_orders_list_table extends \WP_List_Table {
 		}
 
 		foreach ( $order_ids as $one_order_id ) {
-			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1 ) {
-				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les commandes restantes n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
-				break;
+			$helper_class = $this->helper_class;
+			$order_class = $helper_class->get_order_class();
+			$order_class = is_object( $order_class ) ? get_class( $order_class ) : $order_class;
+			$provider = defined( $order_class . '::SHIPPING_PROVIDER_ID' ) ? constant( $order_class . '::SHIPPING_PROVIDER_ID' ) : '';
+			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1
+				&& ! wms_free_label_proxy_client::has_pending_operation( $provider, $one_order_id, false ) ) {
+				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les nouvelles générations n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
+				continue;
 			}
 
 			$order = wc_get_order( $one_order_id );
-
-			$helper_class = $this->helper_class;
-			$order_class = $helper_class->get_order_class();
 			$free_error_count_before = wms_get_enqueued_message_count( 'error' );
 
 			if ( $order_class::register_parcels_labels( $order, $return = false ) ) {
@@ -533,15 +537,17 @@ class wms_orders_list_table extends \WP_List_Table {
 			return;
 
 		foreach ( $order_ids as $one_order_id ) {
-			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1 ) {
-				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les commandes restantes n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
-				break;
+			$helper_class = $this->helper_class;
+			$order_class = $helper_class->get_order_class();
+			$order_class = is_object( $order_class ) ? get_class( $order_class ) : $order_class;
+			$provider = defined( $order_class . '::SHIPPING_PROVIDER_ID' ) ? constant( $order_class . '::SHIPPING_PROVIDER_ID' ) : '';
+			if ( ! wms_is_pro_package() && $this->supports_free_label_generation() && ( new wms_free_label_proxy_client() )->get_remaining() < 1
+				&& ! wms_free_label_proxy_client::has_pending_operation( $provider, $one_order_id, true ) ) {
+				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les nouvelles générations n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
+				continue;
 			}
 
 			$order = wc_get_order( $one_order_id );
-
-			$helper_class = $this->helper_class;
-			$order_class = $helper_class->get_order_class();
 			$free_error_count_before = wms_get_enqueued_message_count( 'error' );
 
 			if ( $order_class::register_parcels_labels( $order, $return = true ) ) {
@@ -554,6 +560,24 @@ class wms_orders_list_table extends \WP_List_Table {
 		}
 	}
 
+	protected function get_bulk_label_tracking_numbers( $order_ids, &$tracking_order_ids ) {
+		$helper_class = $this->helper_class;
+		$parcel_class = $helper_class->get_parcel_class();
+		$label_class = $helper_class->get_label_class();
+		if ( 'mondial_relay' !== $label_class::SHIPPING_PROVIDER_ID ) {
+			return $parcel_class::get_tracking_numbers_from_order_ids( $order_ids );
+		}
+
+		$tracking_numbers = [];
+		foreach ( $order_ids as $order_id ) {
+			foreach ( (array) $parcel_class::get_tracking_numbers_from_order_ids( $order_id ) as $tracking_number ) {
+				$tracking_numbers[] = $tracking_number;
+				$tracking_order_ids[] = $order_id;
+			}
+		}
+		return $tracking_numbers;
+	}
+
 	protected function bulk_download_labels( $order_ids ) {
 		if ( empty( $order_ids ) || ! is_array( $order_ids ) ) {
 			wms_enqueue_message( __( 'Unable to download label => No order selected.', 'wc-multishipping' ), 'error' );
@@ -562,9 +586,8 @@ class wms_orders_list_table extends \WP_List_Table {
 		}
 
 		$helper_class = $this->helper_class;
-		$parcel_class = $helper_class->get_parcel_class();
-
-		$tracking_numbers = $parcel_class::get_tracking_numbers_from_order_ids( $order_ids );
+		$tracking_order_ids = [];
+		$tracking_numbers = $this->get_bulk_label_tracking_numbers( $order_ids, $tracking_order_ids );
 		if ( empty( $tracking_numbers ) || ! is_array( $tracking_numbers ) ) {
 			wms_enqueue_message( __( 'Unable to download label => No tracking number found', 'wc-multishipping' ), 'error' );
 
@@ -573,7 +596,7 @@ class wms_orders_list_table extends \WP_List_Table {
 
 		$label_class = $helper_class->get_label_class();
 
-		wp_redirect( $label_class::get_url_for_download_labels_zip( $tracking_numbers ) );
+		wp_redirect( $label_class::get_url_for_download_labels_zip( $tracking_numbers, $tracking_order_ids ) );
 	}
 
 	protected function bulk_print_labels( $order_ids ) {
@@ -584,9 +607,8 @@ class wms_orders_list_table extends \WP_List_Table {
 		}
 
 		$helper_class = $this->helper_class;
-		$parcel_class = $helper_class->get_parcel_class();
-
-		$tracking_numbers = $parcel_class::get_tracking_numbers_from_order_ids( $order_ids );
+		$tracking_order_ids = [];
+		$tracking_numbers = $this->get_bulk_label_tracking_numbers( $order_ids, $tracking_order_ids );
 		if ( empty( $tracking_numbers ) || ! is_array( $tracking_numbers ) ) {
 			wms_enqueue_message( __( 'Unable to print label => No tracking number found for selected orders', 'wc-multishipping' ), 'error' );
 
@@ -595,7 +617,7 @@ class wms_orders_list_table extends \WP_List_Table {
 
 		$label_class = $helper_class->get_label_class();
 
-		$label_print_url = $label_class::get_url_for_print_labels( $tracking_numbers );
+		$label_print_url = $label_class::get_url_for_print_labels( $tracking_numbers, $tracking_order_ids );
 
 		echo <<<END_PRINT_SCRIPT
 <script type="text/javascript">
@@ -616,9 +638,8 @@ END_PRINT_SCRIPT;
 		}
 
 		$helper_class = $this->helper_class;
-		$parcel_class = $helper_class->get_parcel_class();
-
-		$tracking_numbers = $parcel_class::get_tracking_numbers_from_order_ids( $order_ids );
+		$tracking_order_ids = [];
+		$tracking_numbers = $this->get_bulk_label_tracking_numbers( $order_ids, $tracking_order_ids );
 		if ( empty( $tracking_numbers ) || ! is_array( $tracking_numbers ) ) {
 			wms_enqueue_message( __( 'Unable to delete label => No tracking number found for selected orders', 'wc-multishipping' ), 'error' );
 
@@ -626,6 +647,7 @@ END_PRINT_SCRIPT;
 		}
 		$label_class = $helper_class->get_label_class();
 
-		wp_redirect( $label_class::get_url_for_delete_label( $tracking_numbers, $order_ids ) );
+		$order_scope = 'mondial_relay' === $label_class::SHIPPING_PROVIDER_ID ? $tracking_order_ids : $order_ids;
+		wp_redirect( $label_class::get_url_for_delete_label( $tracking_numbers, $order_scope ) );
 	}
 }

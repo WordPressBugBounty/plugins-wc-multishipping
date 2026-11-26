@@ -11,6 +11,8 @@ abstract class abstract_settings
     const SHIPPING_METHOD_ID = '';
     const SHIPPING_METHOD_DISPLAYED_NAME = '';
 
+    const SETTINGS_NONCE_ACTION = 'wms_settings_ajax';
+
     abstract public static function get_settings();
 
 
@@ -39,9 +41,23 @@ abstract class abstract_settings
         woocommerce_update_options(static::get_settings());
     }
 
+    protected function wms_verify_settings_nonce()
+    {
+        if (check_ajax_referer(self::SETTINGS_NONCE_ACTION, 'wms_nonce', false)) return;
+
+        wp_send_json(
+            [
+                'error'   => true,
+                'message' => __('Your session has expired. Please reload the page and try again.', 'wc-multishipping'),
+            ]
+        );
+    }
+
     public function wms_export_log()
     {
         if (!current_user_can('administrator')) exit;
+        $this->wms_verify_settings_nonce();
+
         $file = wms_get_current_log();
 
         if (!$file || !is_file($file)) {

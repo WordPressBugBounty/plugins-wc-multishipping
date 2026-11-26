@@ -4,7 +4,7 @@ Donate link:
 Tags: WooCommerce, Mondial Relay, Chronopost
 Requires at least: 4.7
 Tested up to: 7.1
-Stable tag: 3.0.7
+Stable tag: 3.0.8
 Requires PHP: 5.7
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -137,7 +137,14 @@ We provide a detailed setup guide on our website. You can follow the steps here:
 
 == Changelog ==
 
-= 3.0.7 - October 2026 =
+= 3.0.8 =
+Security update: hardened pickup-point changes in the WooCommerce order editor.
+Fixed bulk label generation in the distributed plugin packages.
+Added Mondial Relay API V2 label generation in Pro.
+Added an option to exclude lockers from Chrono Relais 13 pickup points.
+Pro now checks the license before generating labels automatically and checks for revocations hourly.
+
+= 3.0.7 =
 Added a limited free trial for Chronopost and Mondial Relay label generation through WCMultiShipping, with quota and carrier-error handling.
 Improved parcel weights, unit conversion, shipping-rate calculations, Chronopost Classic Fresh and Monaco handling.
 Hardened Chronopost label deletion with permission checks, validated order ownership and scoped cleanup.
@@ -146,7 +153,7 @@ Improved order-list counters, carrier settings, existing-installation onboarding
 Hardened private log storage and filtering of sensitive log data.
 Added installation, upgrade and label-generation usage events, stable event identifiers and bounded event-history retention.
 Switched registration requests to HTTPS and added the installation identifier to registration data.
-Updated the external-service data disclosure and declared WordPress compatibility to 7.1.
+Updated the external-service data disclosure.
 
 = 3.0.6 - July 2026 =
 Mondial Relay phone normalization fix for label generation

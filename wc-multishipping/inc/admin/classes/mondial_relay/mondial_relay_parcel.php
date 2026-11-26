@@ -56,6 +56,9 @@ class mondial_relay_parcel extends abstract_parcel {
 				continue;
 
 			$shipment_data = $order->get_meta( '_wms_mondial_relay_shipment_data' );
+			if ( 'sandbox' === ( $shipment_data['_wms_outward_parcels']['_wms_label_environment'] ?? '' ) ) {
+				continue;
+			}
 			if ( empty( $shipment_data ) || empty( $shipment_data['_wms_outward_parcels'] || empty( $shipment_data['_wms_outward_parcels']['_wms_parcels'] ) ) ) {
 				unset( $orders_to_update[ array_search( $one_order_id, $orders_to_update ) ] );
 				$orders_to_update[] = $one_order_id;
@@ -120,10 +123,48 @@ class mondial_relay_parcel extends abstract_parcel {
 	}
 
 	public static function register_parcels_from_order( $order, $is_return_order = false ) {
+		$uses_v2 = mondial_relay_api_helper::use_v2_for_labels();
+		if ( $is_return_order && $uses_v2 ) {
+			wms_enqueue_message( __( 'Mondial Relay API V2 returns are not supported yet. No request was sent.', 'wc-multishipping' ), 'error' );
+			return false;
+		}
 		if ( empty( $order ) ) {
 			wms_enqueue_message( __( 'Error while registering parcels for order => Order is empty.' ), 'error' );
 
 			return false;
+		}
+		$replace_sandbox = false;
+		$initial_lock = 'wms_mr_v2_initial_dispatch_' . $order->get_id();
+		$replacement_lock = self::production_replacement_lock( $order );
+		if ( ! $is_return_order ) {
+			$existing = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
+			$outward = $existing['_wms_outward_parcels'] ?? [];
+			$has_reservation = ! empty( $outward['_wms_reservation_number'] );
+			$saved_v2 = 'v2' === ( $outward['_wms_label_api_version'] ?? '' );
+			$saved_environment = $outward['_wms_label_environment'] ?? '';
+			$configured_environment = get_option( 'wms_mondial_relay_v2_environment', '' );
+			$confirmed_production = $has_reservation && $saved_v2 && 'production' === $saved_environment;
+			if ( ! empty( $outward['_wms_production_replacement_pending'] )
+				|| ( ! $confirmed_production && get_option( $replacement_lock ) ) ) {
+				self::enqueue_pending_label_request();
+				return false;
+			}
+			$replace_sandbox = $has_reservation && $saved_v2 && 'sandbox' === $saved_environment
+				&& $uses_v2 && 'production' === $configured_environment;
+			if ( ! $replace_sandbox && $has_reservation && ( $uses_v2 || $saved_v2 ) ) {
+				$environment = 'sandbox' === $configured_environment ? 'sandbox' : 'production';
+				if ( $saved_v2 && wms_is_pro_package() && in_array( $saved_environment, [ 'sandbox', 'production' ], true )
+					&& ( ! $uses_v2 || $saved_environment === $environment )
+					&& self::can_download_saved_v2_label( $outward ) && ! self::has_stored_v2_pdf( $order, $outward ) ) {
+					return true;
+				}
+				wms_enqueue_message( __( 'A Mondial Relay shipment is already registered for this order. Retrieve its existing label instead of creating another shipment.', 'wc-multishipping' ), 'error' );
+				return false;
+			}
+			if ( ! $replace_sandbox && get_option( $initial_lock ) ) {
+				self::enqueue_pending_label_request();
+				return false;
+			}
 		}
 
 		if ( ! mondial_relay_parcel::check_parcel_dimensions( $order ) )
@@ -160,6 +201,17 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 
+		$dispatch_lock = $replace_sandbox ? $replacement_lock : $initial_lock;
+		if ( $uses_v2 && ! add_option( $dispatch_lock, 'pending', '', false ) ) {
+			self::enqueue_pending_label_request();
+			return false;
+		}
+		if ( $replace_sandbox ) {
+			$existing['_wms_outward_parcels']['_wms_production_replacement_pending'] = true;
+			$order->update_meta_data( '_wms_mondial_relay_shipment_data', $existing );
+			$order->save();
+		}
+
 		$api_result = $mondial_relay_api_helper->register_parcels(
 			$mondial_relay_label_class->payload,
 			[
@@ -171,6 +223,14 @@ class mondial_relay_parcel extends abstract_parcel {
 		$error_code = is_object( $api_result ) && isset( $api_result->STAT ) && ( is_string( $api_result->STAT ) || is_int( $api_result->STAT ) )
 			? (string) $api_result->STAT : '999';
 		if ( '0' !== $error_code ) {
+			if ( $uses_v2 && in_array( $api_result->wms_trial_outcome ?? '', [ 'not_dispatched', 'provider_rejected' ], true ) ) {
+				if ( $replace_sandbox ) {
+					unset( $existing['_wms_outward_parcels']['_wms_production_replacement_pending'] );
+					$order->update_meta_data( '_wms_mondial_relay_shipment_data', $existing );
+					$order->save();
+				}
+				delete_option( $dispatch_lock );
+			}
 			$provider_message = is_object( $api_result ) && isset( $api_result->error_message ) ? $api_result->error_message : '';
 			$error_message = $mondial_relay_api_helper->get_label_error_message( $error_code, $provider_message, (int) $weight );
 			$notice = in_array( $error_code, [ '20', '92' ], true ) ? $error_message : sprintf( __( 'Error while registering parcels for order => %s', 'wc-multishipping' ), $error_message );
@@ -181,9 +241,30 @@ class mondial_relay_parcel extends abstract_parcel {
 
 		if ( ! self::store_parcels_information( $order, $api_result, $is_return_order ) )
 			return false;
+		if ( ! empty( $api_result->wms_v2_review_required ) ) {
+			wms_enqueue_message( __( 'Mondial Relay API V2 returned a shipment reference but the label needs review (missing PDF, routing warning or error). Its reference was saved. Check the selected pickup and label in Mondial Relay Connect; do not recreate the shipment.', 'wc-multishipping' ), 'error' );
+			return false;
+		}
+		if ( ! empty( $api_result->wms_v2_warning_codes ) ) {
+			wms_enqueue_message( esc_html( sprintf( __( 'Mondial Relay API V2 created the shipment with warnings (codes %s). Check its details in Mondial Relay Connect.', 'wc-multishipping' ), implode( ', ', $api_result->wms_v2_warning_codes ) ) ), 'notice' );
+		}
 
+		if ( ! $uses_v2 ) {
+			self::update_post_generation_status( $order );
+		}
 
 		return true;
+	}
+
+	private static function enqueue_pending_label_request() {
+		wms_enqueue_message( __( 'A Mondial Relay label request is pending reconciliation. Check Mondial Relay Connect before trying again to avoid a duplicate shipment.', 'wc-multishipping' ), 'error' );
+	}
+
+	private static function production_replacement_lock( $order ) {
+		return 'wms_mr_production_replacement_' . $order->get_id();
+	}
+
+	private static function update_post_generation_status( $order ) {
 	}
 
 	public static function get_number_of_parcels( $order ) {
@@ -335,7 +416,9 @@ class mondial_relay_parcel extends abstract_parcel {
 			$labels_type => [ 
 				'_wms_shipping_provider_method_id' => $shipping_method_id,
 				'_wms_reservation_number' => $api_result->ExpeditionNum,
-				'_wms_label_URL' => ! empty( $api_result->URL_Etiquette ) ? mondial_relay_api_helper::format_label_url( $api_result->URL_Etiquette ) : '',
+				'_wms_label_URL' => ! empty( $api_result->URL_Etiquette ) ? ( 'v2' === ( $api_result->wms_api_version ?? '' ) ? $api_result->URL_Etiquette : mondial_relay_api_helper::format_label_url( $api_result->URL_Etiquette ) ) : '',
+				'_wms_label_api_version' => $api_result->wms_api_version ?? 'v1',
+				'_wms_label_environment' => 'v2' === ( $api_result->wms_api_version ?? '' ) ? ( $api_result->wms_v2_environment ?? '' ) : '',
 			],
 		];
 
@@ -357,10 +440,43 @@ class mondial_relay_parcel extends abstract_parcel {
 		$old_shipment_data = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
 		$shipment_data_to_save = ( is_array( $old_shipment_data ) ? array_merge( $old_shipment_data, $new_shipment_data ) : $new_shipment_data );
 
+		$old_outward = $old_shipment_data['_wms_outward_parcels'] ?? [];
+		if ( ! $return && 'sandbox' === ( $old_outward['_wms_label_environment'] ?? '' )
+			&& 'v2' === ( $old_outward['_wms_label_api_version'] ?? '' )
+			&& 'production' === ( $api_result->wms_v2_environment ?? '' )
+			&& (string) ( $old_outward['_wms_reservation_number'] ?? '' ) === (string) $api_result->ExpeditionNum
+			&& false === mondial_relay_label::invalidate_sandbox_pdf( $order->get_id(), $api_result->ExpeditionNum ) ) {
+			$old_shipment_data['_wms_outward_parcels']['_wms_production_replacement_pending'] = true;
+			$old_shipment_data['_wms_outward_parcels']['_wms_production_replacement_reference'] = $api_result->ExpeditionNum;
+			$order->update_meta_data( '_wms_mondial_relay_shipment_data', $old_shipment_data );
+			$order->save();
+			self::enqueue_pending_label_request();
+			return false;
+		}
 		$order->update_meta_data( '_wms_mondial_relay_shipment_data', $shipment_data_to_save );
 		$order->save();
 
 		return true;
+	}
+
+	private static function can_download_saved_v2_label( $outward ) {
+		$parcel = $outward['_wms_parcels'][0] ?? [];
+		$url = $outward['_wms_label_URL'] ?? '';
+		return is_string( $url ) && '' !== $url
+			&& empty( $parcel['_wms_parcel']['wms_v2_review_required'] )
+			&& ! empty( $parcel['_wms_parcel_skybill_number'] )
+			&& (string) $parcel['_wms_parcel_skybill_number'] === (string) ( $outward['_wms_reservation_number'] ?? '' );
+	}
+
+	private static function has_stored_v2_pdf( $order, $outward ) {
+		$reservation = (string) $outward['_wms_reservation_number'];
+		$rows = mondial_relay_label::get_info_from_tracking_numbers( $reservation, $order->get_id() );
+		foreach ( $rows ?: [] as $row ) {
+			if ( $reservation === (string) $row->outward_tracking_number && ! empty( $row->outward_label ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public static function store_parcel_labels_from_order( $order, $is_return_order = false ) {
@@ -372,6 +488,10 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 
+		$outward_v2 = ! $is_return_order && 'v2' === ( $shipment_data[ $label_type ]['_wms_label_api_version'] ?? '' );
+		if ( $outward_v2 && ! self::can_download_saved_v2_label( $shipment_data[ $label_type ] ) ) {
+			return false;
+		}
 		$label_URL = $shipment_data[ $label_type ]['_wms_label_URL'] ?? '';
 		$reservation_number = $shipment_data[ $label_type ]['_wms_reservation_number'];
 
@@ -385,7 +505,7 @@ class mondial_relay_parcel extends abstract_parcel {
 		}
 
 		$label_class = new mondial_relay_label();
-		$label = $label_class->generate_labels_from_api( $label_URL, $reservation_number );
+		$label = $label_class->generate_labels_from_api( $label_URL, $reservation_number, $shipment_data[ $label_type ]['_wms_label_api_version'] ?? 'v1' );
 		if ( empty( $label ) )
 			return false;
 
@@ -393,15 +513,17 @@ class mondial_relay_parcel extends abstract_parcel {
 		if ( ! class_exists( 'PDF_lib' ) )
 			include ( WMS_LIB . 'PDF_lib.class.php' );
 
-		$tracking_number = '';
-		ob_start();
-		$label_file_name = 'parcel_labels.pdf';
-		$label_content_file = fopen( sys_get_temp_dir() . DS . $label_file_name, 'w' );
-		fwrite( $label_content_file, $label );
-		fclose( $label_content_file );
-
+		$label_file = tempnam( sys_get_temp_dir(), 'wms_mr_' );
+		if ( false === $label_file ) { return false; }
+		if ( false === file_put_contents( $label_file, $label ) ) { unlink( $label_file ); return false; }
 		$file_to_download_name = get_temp_dir() . 'wms_mondial_relay.label_(' . $reservation_number . ').pdf';
-		$splitted_pdf_pages = @\PDF_lib::split_pdf( sys_get_temp_dir() . DS . $label_file_name, \PDF_lib::DESTINATION__STRING, $file_to_download_name );
+		ob_start();
+		try {
+			$splitted_pdf_pages = @\PDF_lib::split_pdf( $label_file, \PDF_lib::DESTINATION__STRING, $file_to_download_name );
+		} finally {
+			ob_end_clean();
+			unlink( $label_file );
+		}
 
 		if ( empty( $splitted_pdf_pages ) ) {
 			wms_enqueue_message( sprintf( __( 'Error while storing parcel labels for order %s => Can\'t split pages.', 'wc-multishipping' ), $order->get_id() ), 'error' );
@@ -409,6 +531,34 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 
+		if ( ! $outward_v2 ) {
+			return self::store_label_pages( $order, $shipment_data, $label_type, $splitted_pdf_pages, $label_class, $is_return_order );
+		}
+
+		$outward = $shipment_data[ $label_type ];
+		$is_sandbox = 'sandbox' === ( $outward['_wms_label_environment'] ?? '' );
+		$storage_lock = $is_sandbox ? self::production_replacement_lock( $order ) : 'wms_mr_v2_pdf_storage_' . $order->get_id();
+		if ( ! add_option( $storage_lock, 'pending', '', false ) ) {
+			wms_enqueue_message( __( 'The Mondial Relay label is already being stored or replaced. Try retrieving it again shortly.', 'wc-multishipping' ), 'error' );
+			return false;
+		}
+		try {
+			if ( self::has_stored_v2_pdf( $order, $outward )
+				|| ! self::store_label_pages( $order, $shipment_data, $label_type, $splitted_pdf_pages, $label_class, false ) ) {
+				return false;
+			}
+		} finally {
+			delete_option( $storage_lock );
+		}
+		if ( 'production' === ( $outward['_wms_label_environment'] ?? '' ) ) {
+			self::update_post_generation_status( $order );
+		}
+		return true;
+	}
+
+	private static function store_label_pages( $order, $shipment_data, $label_type, $splitted_pdf_pages, $label_class, $is_return_order ) {
+		$tracking_number = '';
+		$reservation_number = $shipment_data[ $label_type ]['_wms_reservation_number'];
 		foreach ( $shipment_data[ $label_type ]['_wms_parcels'] as $parcel_number => $one_parcel ) {
 
 			if ( $is_return_order ) {
@@ -424,7 +574,7 @@ class mondial_relay_parcel extends abstract_parcel {
 				continue;
 			}
 
-			if ( ! $is_return_order && ! empty( $label_class::get_info_from_tracking_numbers( [ $one_parcel['_wms_parcel_skybill_number'] ] ) ) ) {
+			if ( ! $is_return_order && 'v2' !== ( $shipment_data[ $label_type ]['_wms_label_api_version'] ?? 'v1' ) && ! empty( $label_class::get_info_from_order( $one_parcel['_wms_parcel_skybill_number'], $order->get_id() ) ) ) {
 				continue;
 			}
 
@@ -538,13 +688,14 @@ class mondial_relay_parcel extends abstract_parcel {
 			$parcels_dimensions = [];
 
 		if ( empty( $parcels_dimensions ) || ! is_array( $parcels_dimensions ) ) {
+			$default_dimension = mondial_relay_api_helper::use_v2_for_labels() ? 0 : 1;
 			for ( $i = 0; $i <= $parcels_number; $i++ ) {
 
 				$parcels_dimensions[ $i ] = [ 
 					'weight' => self::get_total_weight( $order->get_items() ),
-					'length' => 1,
-					'height' => 1,
-					'width' => 1,
+					'length' => $default_dimension,
+					'height' => $default_dimension,
+					'width' => $default_dimension,
 				];
 			}
 		}

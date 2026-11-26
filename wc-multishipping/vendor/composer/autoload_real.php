@@ -1,7 +1,7 @@
 <?php
 
 
-class ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d
+class ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c
 {
     private static $loader;
 
@@ -18,31 +18,14 @@ class ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d
             return self::$loader;
         }
 
-        spl_autoload_register(array('ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d', 'loadClassLoader'), true, true);
-        self::$loader = $loader = new \Composer\Autoload\ClassLoader();
-        spl_autoload_unregister(array('ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d', 'loadClassLoader'));
+        require __DIR__ . '/platform_check.php';
 
-        $useStaticLoader = PHP_VERSION_ID >= 50600 && !defined('HHVM_VERSION') && (!function_exists('zend_loader_file_encoded') || !zend_loader_file_encoded());
-        if ($useStaticLoader) {
-            require __DIR__ . '/autoload_static.php';
+        spl_autoload_register(array('ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c', 'loadClassLoader'), true, true);
+        self::$loader = $loader = new \Composer\Autoload\ClassLoader(\dirname(__DIR__));
+        spl_autoload_unregister(array('ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c', 'loadClassLoader'));
 
-            call_user_func(\Composer\Autoload\ComposerStaticInitc1838129a0c2f26030dbfde21ff4245d::getInitializer($loader));
-        } else {
-            $map = require __DIR__ . '/autoload_namespaces.php';
-            foreach ($map as $namespace => $path) {
-                $loader->set($namespace, $path);
-            }
-
-            $map = require __DIR__ . '/autoload_psr4.php';
-            foreach ($map as $namespace => $path) {
-                $loader->setPsr4($namespace, $path);
-            }
-
-            $classMap = require __DIR__ . '/autoload_classmap.php';
-            if ($classMap) {
-                $loader->addClassMap($classMap);
-            }
-        }
+        require __DIR__ . '/autoload_static.php';
+        call_user_func(\Composer\Autoload\ComposerStaticInitbc1c69e9dba3f654b10dd63f0ee8b22c::getInitializer($loader));
 
         $loader->register(true);
 

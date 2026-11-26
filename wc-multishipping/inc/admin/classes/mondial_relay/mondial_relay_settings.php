@@ -15,6 +15,7 @@ class mondial_relay_settings extends abstract_settings {
 	const ACCOUNT_DOCUMENTATION_URL = 'https://www.wcmultishipping.com/installer-mondial-relay-woocommerce#configurer';
 
 	public function __construct() {
+		add_action( 'admin_init', [ self::class, 'load_connection_translations' ] );
 		add_filter( 'woocommerce_settings_tabs_array', [ $this, 'add_settings_tab' ], 50 );
 		add_action( 'woocommerce_settings_tabs_' . self::SHIPPING_METHOD_ID, [ $this, 'settings_tab' ] );
 		add_action( 'woocommerce_update_options_' . self::SHIPPING_METHOD_ID, [ $this, 'update_settings' ] );
@@ -24,13 +25,118 @@ class mondial_relay_settings extends abstract_settings {
 		add_action( 'wp_ajax_wms_mondial_relay_log_export', [ $this, 'wms_export_log' ] );
 	}
 
+	public static function load_connection_translations() {
+		$locale = determine_locale();
+		if ( 'fr' === substr( $locale, 0, 2 ) ) {
+			get_translations_for_domain( 'wc-multishipping' );
+			load_textdomain( 'wc-multishipping', WMS_RESOURCES . 'mondial_relay/translations/wc-multishipping-fr_FR.mo', $locale );
+		}
+	}
+
 	public static function settings_tab() {
+		self::load_connection_translations();
 		wp_enqueue_script( 'wms_mondial_relay_settings', WMS_ADMIN_JS_URL . 'mondial_relay/mondial_relay_woocommerce_settings.js?t=' . time(), [ 'jquery' ] );
 		wp_localize_script( 'wms_mondial_relay_settings', 'wmsSettings', [ 
-			'ajaxurl' => admin_url( 'admin-ajax.php' )
+			'ajaxurl' => admin_url( 'admin-ajax.php' ),
+			'credentialsNonce' => wp_create_nonce( 'wms_mondial_relay_credentials' ),
+			'settings_nonce' => wp_create_nonce( self::SETTINGS_NONCE_ACTION ),
 		] );
 		wp_enqueue_style( 'wms_mondial_relay_settings', WMS_ADMIN_CSS_URL . 'mondial_relay/mondial_relay_woocommerce_settings.min.css?t=' . time() );
-		woocommerce_admin_fields( self::get_settings() );
+		$settings = self::get_settings();
+		$connection_ids = [
+			'wms_mondial_relay_customer_code',
+			'wms_mondial_relay_private_key',
+			'wms_mondial_relay_brand_code',
+			'wms_mondial_relay_account_test_credentials',
+			'wms_mondial_relay_v2_enabled',
+			'wms_mondial_relay_v2_environment',
+			'wms_mondial_relay_v2_customer_id',
+			'wms_mondial_relay_v2_login',
+			'wms_mondial_relay_v2_password',
+		];
+		$connection_fields = [];
+		$global_fields = [];
+		$pickup_fields = [];
+		$remaining_fields = [];
+		$group = 'remaining';
+		foreach ( $settings as $field ) {
+			$id = isset( $field['id'] ) ? $field['id'] : '';
+			if ( 'wms_mondial_relay_section_global_configuration' === $id && 'title' === $field['type'] ) {
+				$group = 'global';
+			}
+			if ( 'wms_mondial_relay_section_account_information' === $id ) {
+				$group = 'title' === $field['type'] ? 'connection' : 'remaining';
+				continue;
+			}
+			if ( in_array( $id, $connection_ids, true ) ) {
+				$connection_fields[ $id ] = $field;
+				continue;
+			}
+			if ( 'wms_mondial_relay_section_pickup_points' === $id && 'title' === $field['type'] ) {
+				$group = 'pickup';
+			}
+			if ( 'connection' === $group ) {
+				$connection_fields[ $id ?: 'extra_' . count( $connection_fields ) ] = $field;
+			} elseif ( 'global' === $group ) {
+				$global_fields[] = $field;
+			} elseif ( 'pickup' === $group ) {
+				$pickup_fields[] = $field;
+			} elseif ( 'remaining' === $group ) {
+				$remaining_fields[] = $field;
+			}
+			if ( 'wms_mondial_relay_section_global_configuration' === $id && 'sectionend' === $field['type'] ) {
+				$group = 'remaining';
+			}
+			if ( 'wms_mondial_relay_section_pickup_points' === $id && 'sectionend' === $field['type'] ) {
+				$group = 'remaining';
+			}
+		}
+
+		woocommerce_admin_fields( $global_fields );
+		$connection_fields['wms_mondial_relay_brand_code']['desc'] = '';
+		$connection_fields['wms_mondial_relay_private_key']['type'] = 'password';
+		$connection_fields['wms_mondial_relay_private_key']['value'] = '';
+		$connection_fields['wms_mondial_relay_private_key']['desc'] = __( 'Leave blank to keep the saved value.', 'wc-multishipping' );
+		$connection_fields['wms_mondial_relay_private_key']['custom_attributes'] = [
+			'autocomplete' => 'new-password',
+			'data-has-saved-secret' => get_option( 'wms_mondial_relay_private_key', '' ) ? 'yes' : 'no',
+		];
+		if ( isset( $connection_fields['wms_mondial_relay_v2_password'] ) ) {
+			$connection_fields['wms_mondial_relay_v2_password']['desc'] = __( 'Leave blank to keep the saved value.', 'wc-multishipping' );
+			$connection_fields['wms_mondial_relay_v2_password']['custom_attributes']['data-has-saved-secret'] = '' !== (string) get_option( 'wms_mondial_relay_v2_password', '' ) ? 'yes' : 'no';
+		}
+		foreach ( [
+			'v2_customer_id' => __( 'Brand identifier', 'wc-multishipping' ),
+			'v2_login' => __( 'Connection login', 'wc-multishipping' ),
+			'v2_password' => __( 'Password', 'wc-multishipping' ),
+		] as $key => $title ) {
+			if ( isset( $connection_fields[ 'wms_mondial_relay_' . $key ] ) ) {
+				$connection_fields[ 'wms_mondial_relay_' . $key ]['title'] = $title;
+			}
+		}
+		$connection_fields['wms_mondial_relay_account_test_credentials']['desc'] = '';
+		$connection_fields['wms_mondial_relay_account_test_credentials']['title'] = __( 'Verify access', 'wc-multishipping' );
+		$v2_enabled_field = $connection_fields['wms_mondial_relay_v2_enabled'] ?? null;
+		unset( $connection_fields['wms_mondial_relay_v2_enabled'] );
+		$test_field = $connection_fields['wms_mondial_relay_account_test_credentials'];
+		unset( $connection_fields['wms_mondial_relay_account_test_credentials'] );
+		$v1_fields = array_diff_key( $connection_fields, array_flip( [
+			'wms_mondial_relay_v2_enabled',
+			'wms_mondial_relay_v2_environment',
+			'wms_mondial_relay_v2_customer_id',
+			'wms_mondial_relay_v2_login',
+			'wms_mondial_relay_v2_password',
+		] ) );
+		$v2_fields = array_intersect_key( $connection_fields, array_flip( [
+			'wms_mondial_relay_v2_enabled',
+			'wms_mondial_relay_v2_environment',
+			'wms_mondial_relay_v2_customer_id',
+			'wms_mondial_relay_v2_login',
+			'wms_mondial_relay_v2_password',
+		] ) );
+		require WMS_PARTIALS . 'settings/mondial_relay_connection.php';
+		woocommerce_admin_fields( $pickup_fields );
+		woocommerce_admin_fields( $remaining_fields );
 	}
 
 	public static function get_settings() {
@@ -95,6 +201,7 @@ class mondial_relay_settings extends abstract_settings {
 				"title" => __( "Test Mondial Relay credentials", "wc-multishipping" ),
 				"class" => "button-secondary",
 				"default" => "",
+				"desc" => __( 'This button only tests API V1 pickup-point access. API V2 authentication is checked when creating a sandbox shipment.', 'wc-multishipping' ),
 			],
 			[ 
 				"id" => "wms_mondial_relay_section_account_information",
@@ -394,82 +501,51 @@ class mondial_relay_settings extends abstract_settings {
 			}
 		}
 
-		woocommerce_update_options( static::get_settings() );
+		$fields = static::get_settings();
+		woocommerce_update_options( $fields );
 	}
 
 	public function wms_mondial_relay_test_credentials_ajax() {
-		if ( ! current_user_can( 'administrator' ) )
-			exit;
-
+		self::load_connection_translations();
+		if ( ! current_user_can( 'administrator' ) ) {
+			wp_send_json( [ 'message' => __( 'You are not allowed to verify these credentials.', 'wc-multishipping' ), 'error' => true ], 403 );
+		}
+		$this->wms_verify_settings_nonce();
+		$check_v2 = false;
+		$only_v2 = false;
 		$private_key = wms_get_var( 'cmd', 'private_key', '' );
 		$code_enseigne = wms_get_var( 'cmd', 'code_enseigne', '' );
-		$use_saved_secret = '1' === wms_get_var( 'cmd', 'use_saved_secret', '' );
-
-		if ( empty( $private_key ) && $use_saved_secret ) {
-			$private_key = get_option( 'wms_mondial_relay_private_key', '' );
+		if ( '' === $private_key && '1' === wms_get_var( 'cmd', 'use_saved_secret', '' ) ) {
+			$private_key = (string) get_option( 'wms_mondial_relay_private_key', '' );
 		}
-
-		if ( empty( $code_enseigne ) || empty( $private_key ) ) {
-			$response = [ 
-				'message' => __( 'Credentials not found', 'wc-multishipping' ),
-				'error' => true,
-			];
-			wms_telemetry::track( 'carrier_credentials_tested', [
-				'carrier' => 'mondial_relay',
-				'result' => 'error',
-				'error_category' => 'missing_credentials',
-			] );
-
-			wp_send_json( $response );
+		$missing_credentials = ! $only_v2 && ( '' === trim( (string) $code_enseigne ) || '' === (string) $private_key );
+		$response = $only_v2 ? [ 'message' => '', 'error' => false ] : $this->verify_v1_credentials( $code_enseigne, $private_key );
+		$telemetry = [ 'carrier' => 'mondial_relay', 'result' => $response['error'] ? 'error' : 'success' ];
+		if ( $response['error'] ) {
+			$telemetry['error_category'] = $missing_credentials ? 'missing_credentials' : 'credentials_error';
 		}
+		wms_telemetry::track( 'carrier_credentials_tested', $telemetry );
+		wp_send_json( $response );
+	}
 
-
-		$params = [ 
-			'Enseigne' => str_pad( $code_enseigne, 8 ),
-			'Pays' => 'FR',
-			'Ville' => '',
-			'CP' => '35000',
-			'Taille' => '',
-			'Poids' => '',
-			'Action' => '',
-			'RayonRecherche' => '',
-			'TypeActivite' => '',
-			'DelaiEnvoi' => '',
-		];
-
-		$code = implode( "", $params );
-		$code .= $private_key;
-		$params["Security"] = strtoupper( md5( $code ) );
-
-		$mondial_relay_api_helper = new mondial_relay_api_helper();
-		$data = $mondial_relay_api_helper->get_pickup_point( $params );
-
-		if ( $data->STAT === "0" ) {
-			$response = [ 
-				'message' => __( 'These account information are valid', 'wc-multishipping' ),
-				'error' => false,
-			];
-		} else {
-			$error_message = ! empty( $data->error_message ) 
-				? $data->error_message 
-				: $mondial_relay_api_helper->get_error_message( $data->STAT );
-
-			$response = [ 
-				'message' => sprintf( __( 'Error with Mondial Relay API: %s', 'wc-multishipping' ), $error_message ),
-				'error' => true,
-			];
+	protected function verify_v1_credentials( $code_enseigne, $private_key ) {
+		if ( '' === trim( (string) $code_enseigne ) || '' === (string) $private_key ) {
+			return [ 'message' => __( 'Credentials not found', 'wc-multishipping' ), 'error' => true ];
 		}
-
-		$telemetry_properties = [
-			'carrier' => 'mondial_relay',
-			'result' => empty( $response['error'] ) ? 'success' : 'error',
-		];
-
-		if ( ! empty( $response['error'] ) ) {
-			$telemetry_properties['error_category'] = 'credentials_error';
+		if ( 'BDTEST13' === strtoupper( trim( $code_enseigne ) ) ) {
+			return [ 'message' => __( 'Test account detected. Enter your production credentials.', 'wc-multishipping' ), 'error' => true ];
 		}
-
-		wms_telemetry::track( 'carrier_credentials_tested', $telemetry_properties );
-		echo wp_send_json( $response );
+		if ( ! class_exists( 'SoapClient' ) ) {
+			return [ 'message' => __( 'The PHP SOAP extension is required to verify API V1 access.', 'wc-multishipping' ), 'error' => true ];
+		}
+		$params = [ 'Enseigne' => str_pad( $code_enseigne, 8 ), 'Pays' => 'FR', 'Ville' => '', 'CP' => '35000', 'Taille' => '', 'Poids' => '', 'Action' => '', 'RayonRecherche' => '', 'TypeActivite' => '', 'DelaiEnvoi' => '' ];
+		$params['Security'] = strtoupper( md5( implode( '', $params ) . $private_key ) );
+		$helper = new mondial_relay_api_helper();
+		$data = $helper->get_pickup_point( $params );
+		if ( isset( $data->STAT ) && '0' === (string) $data->STAT ) {
+			return [ 'message' => __( 'These account information are valid', 'wc-multishipping' ), 'error' => false ];
+		}
+		$error_message = ! empty( $data->error_message ) ? $data->error_message : $helper->get_error_message( $data->STAT ?? '' );
+		return [ 'message' => sprintf( __( 'Error with Mondial Relay API: %s', 'wc-multishipping' ), $error_message ), 'error' => true ];
 	}
 }

@@ -8,6 +8,42 @@ class wms_free_label_proxy_client {
 	const OPTION_REMAINING = 'wms_free_label_generation_available';
 	const DEFAULT_REMAINING = 3;
 	private static $label_pdfs = [];
+	private static $operation = null;
+
+	public static function begin_operation( $carrier, $order_id, $is_return_order = false ) {
+		$option = self::operation_option( $carrier, $order_id, $is_return_order );
+		$id = str_replace( '-', '', wp_generate_uuid4() );
+		add_option( $option, $id, '', false );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( $option, 'options' );
+		$id = (string) get_option( $option, '' );
+		if ( ! preg_match( '/^[a-f0-9]{32}$/', $id ) ) {
+			self::$operation = null;
+			return false;
+		}
+		self::$operation = [ 'option' => $option, 'id' => $id, 'carrier' => $carrier ];
+		return true;
+	}
+
+	private static function operation_option( $carrier, $order_id, $is_return_order ) {
+		return 'wms_free_label_intent_' . hash( 'sha256', $carrier . ':' . (int) $order_id . ':' . ( $is_return_order ? 'return' : 'outward' ) );
+	}
+
+	public static function has_pending_operation( $carrier, $order_id, $is_return_order = false ) {
+		$id = (string) get_option( self::operation_option( $carrier, $order_id, $is_return_order ), '' );
+		return 1 === preg_match( '/^[a-f0-9]{32}$/', $id );
+	}
+
+	public static function complete_operation() {
+		if ( null === self::$operation ) { return; }
+		global $wpdb;
+		$operation = self::$operation;
+		if ( $wpdb->delete( $wpdb->options, [ 'option_name' => $operation['option'], 'option_value' => $operation['id'] ] ) ) {
+			wp_cache_delete( $operation['option'], 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+		}
+		self::$operation = null;
+	}
 
 	public function get_remaining() {
 		$remaining = (int) get_option( $this->remaining_option_name(), self::DEFAULT_REMAINING );
@@ -40,18 +76,20 @@ class wms_free_label_proxy_client {
 			);
 		}
 
+		$request_body = [
+			'email' => $email,
+			'carrier' => sanitize_key( $carrier ),
+			'operation' => 'create',
+			'label_format' => sanitize_text_field( $label_format ),
+			'payload' => $payload,
+		];
+		if ( null !== self::$operation && $carrier === self::$operation['carrier'] ) {
+			$request_body['request_key'] = self::$operation['id'];
+		}
 		$response = wp_remote_post(
 			self::API_URL,
 			[
-				'body' => wp_json_encode(
-					[
-						'email' => $email,
-						'carrier' => sanitize_key( $carrier ),
-						'operation' => 'create',
-						'label_format' => sanitize_text_field( $label_format ),
-						'payload' => $payload,
-					]
-				),
+				'body' => wp_json_encode( $request_body ),
 				'headers' => [
 					'Content-Type' => 'application/json',
 					'X-WMS-Security-Token' => wms_telemetry::SECURITY_TOKEN,
@@ -70,6 +108,9 @@ class wms_free_label_proxy_client {
 
 		$http_code = (int) wp_remote_retrieve_response_code( $response );
 		$decoded = json_decode( wp_remote_retrieve_body( $response ) );
+		if ( 402 === $http_code && is_object( $decoded ) && 'free_label_quota_exhausted' === ( $decoded->code ?? '' ) ) {
+			self::complete_operation();
+		}
 
 		if ( is_object( $decoded ) && isset( $decoded->label_generation_available ) ) {
 			$this->set_remaining( $decoded->label_generation_available, $email );

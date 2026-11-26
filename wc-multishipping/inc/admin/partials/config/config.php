@@ -1,5 +1,6 @@
 <?php defined( 'ABSPATH' ) || exit;
 
+\WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_settings::load_connection_translations();
 $registration = $view_data['registration'];
 $steps = $view_data['steps'];
 $current_step = $view_data['current_step'];
@@ -317,7 +318,7 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                                                         <input type="text" class="wms-input" name="wms_chronopost_account_name" id="wms_chronopost_account_name" value="<?php echo esc_attr( $connection['chronopost']['account_name'] ); ?>">
                                                     </label>
                                                     <label class="wms-form-field">
-                                                        <span><?php esc_html_e( 'Password', 'wc-multishipping' ); ?></span>
+                                                        <span><?php esc_html_e( 'API connection password', 'wc-multishipping' ); ?></span>
                                                         <input type="text" class="wms-input" name="wms_chronopost_account_password" id="wms_chronopost_account_password" value="<?php echo esc_attr( $connection['chronopost']['account_password'] ); ?>">
                                                     </label>
                                                 </div>
@@ -354,26 +355,69 @@ $connection_carrier_label = 'mondial_relay' === $active_connection_carrier ? __(
                             <?php if ( 'mondial_relay' === $active_connection_carrier ) : ?>
                                 <section class="wms-panel wms-panel--plain">
                                     <div class="wms-panel__body">
-                                        <div class="wms-form-grid">
-                                            <label class="wms-form-field">
-                                                <span><?php esc_html_e( 'Customer code', 'wc-multishipping' ); ?></span>
-                                                <input type="text" class="wms-input" name="wms_mondial_relay_customer_code" id="wms_mondial_relay_customer_code" value="<?php echo esc_attr( $connection['mondial_relay']['customer_code'] ); ?>">
-                                            </label>
-                                            <label class="wms-form-field">
-                                                <span><?php esc_html_e( 'Private key', 'wc-multishipping' ); ?></span>
-                                                <input type="text" class="wms-input" name="wms_mondial_relay_private_key" id="wms_mondial_relay_private_key" value="<?php echo esc_attr( $connection['mondial_relay']['private_key'] ); ?>">
-                                            </label>
-                                            <label class="wms-form-field">
-                                                <span><?php esc_html_e( 'Brand code', 'wc-multishipping' ); ?></span>
-                                                <input type="text" class="wms-input" name="wms_mondial_relay_brand_code" id="wms_mondial_relay_brand_code" value="<?php echo esc_attr( $connection['mondial_relay']['brand_code'] ); ?>">
-                                            </label>
-                                        </div>
-                                        <div class="wms-inline-note">
-                                            <?php echo wp_kses_post( \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_settings::get_account_documentation_html() ); ?>
-                                        </div>
-                                        <div class="wms-inline-actions">
-                                            <button type="button" class="button" id="wms_mondial_relay_account_test_credentials"><?php esc_html_e( 'Test Mondial Relay credentials', 'wc-multishipping' ); ?></button>
-                                            <span class="wms-inline-result" id="wms-mondial-relay-test-result" aria-live="polite"></span>
+                                        <p class="wms-mr-intro"><?php printf( esc_html__( 'Find your credentials in %s, under Administration → API configuration.', 'wc-multishipping' ), '<a href="https://connect.mondialrelay.com/" target="_blank" rel="noopener noreferrer">Mondial Relay Connect</a>' ); ?></p>
+                                        <div class="wms-mr-access-columns">
+                                            <div class="wms-mr-access-column">
+                                                <h3><?php esc_html_e( 'API V1 access', 'wc-multishipping' ); ?></h3>
+                                                <p class="description"><?php esc_html_e( 'Pickup points, tracking and labels without V2', 'wc-multishipping' ); ?></p>
+                                                <div class="wms-form-grid">
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'Customer code', 'wc-multishipping' ); ?></span>
+                                                        <input type="text" class="wms-input" name="wms_mondial_relay_customer_code" id="wms_mondial_relay_customer_code" value="<?php echo esc_attr( $connection['mondial_relay']['customer_code'] ); ?>">
+                                                    </label>
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'Private key', 'wc-multishipping' ); ?></span>
+                                                        <input type="password" class="wms-input" autocomplete="new-password" name="wms_mondial_relay_private_key" id="wms_mondial_relay_private_key" value="" placeholder="<?php echo ! empty( $connection['mondial_relay']['has_saved_private_key'] ) ? esc_attr__( 'Saved key — leave blank to keep it', 'wc-multishipping' ) : ''; ?>" data-has-saved-secret="<?php echo ! empty( $connection['mondial_relay']['has_saved_private_key'] ) ? 'yes' : 'no'; ?>">
+                                                    </label>
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'Mondial Relay brand code', 'wc-multishipping' ); ?></span>
+                                                        <input type="text" class="wms-input" name="wms_mondial_relay_brand_code" id="wms_mondial_relay_brand_code" value="<?php echo esc_attr( $connection['mondial_relay']['brand_code'] ); ?>">
+                                                    </label>
+                                                </div>
+                                                <div class="wms-inline-actions">
+                                                    <button type="button" class="button" id="wms_mondial_relay_account_test_credentials"><?php esc_html_e( 'Verify API V1 access', 'wc-multishipping' ); ?></button>
+                                                    <span class="wms-inline-result" id="wms-mondial-relay-test-result" aria-live="polite"></span>
+                                                </div>
+                                            </div>
+                                            <?php if ( ! $is_free_plan ) : ?>
+                                            <div class="wms-mr-access-column">
+                                                <h3><?php esc_html_e( 'API V2 access', 'wc-multishipping' ); ?></h3>
+                                                <p class="description"><?php esc_html_e( 'Generate labels with API V2 if Mondial Relay provided these credentials', 'wc-multishipping' ); ?></p>
+                                                <input type="hidden" name="wms_mondial_relay_v2_enabled" value="no">
+                                                <label class="wms-mr-v2-toggle">
+                                                    <input type="checkbox" name="wms_mondial_relay_v2_enabled" id="wms_mondial_relay_v2_enabled" value="yes" aria-controls="wms-mr-v2-fields" <?php checked( ! empty( $connection['mondial_relay']['v2_enabled'] ) ); ?>>
+                                                    <span><?php esc_html_e( 'Use API V2 to generate labels', 'wc-multishipping' ); ?></span>
+                                                </label>
+                                                <div id="wms-mr-v2-fields" <?php echo empty( $connection['mondial_relay']['v2_enabled'] ) ? 'hidden' : ''; ?>>
+                                                <div class="wms-form-grid">
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'Brand identifier', 'wc-multishipping' ); ?></span>
+                                                        <input type="text" class="wms-input" name="wms_mondial_relay_v2_customer_id" id="wms_mondial_relay_v2_customer_id" value="<?php echo esc_attr( $connection['mondial_relay']['v2_customer_id'] ?? '' ); ?>">
+                                                    </label>
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'API connection identifier', 'wc-multishipping' ); ?></span>
+                                                        <input type="text" class="wms-input" autocomplete="off" name="wms_mondial_relay_v2_login" id="wms_mondial_relay_v2_login" value="<?php echo esc_attr( $connection['mondial_relay']['v2_login'] ?? '' ); ?>">
+                                                    </label>
+                                                    <label class="wms-form-field">
+                                                        <span><?php esc_html_e( 'API connection password', 'wc-multishipping' ); ?></span>
+                                                        <input type="password" class="wms-input" autocomplete="new-password" name="wms_mondial_relay_v2_password" id="wms_mondial_relay_v2_password" value="" placeholder="<?php echo ! empty( $connection['mondial_relay']['has_saved_v2_password'] ) ? esc_attr__( 'Saved password — leave blank to keep it', 'wc-multishipping' ) : ''; ?>" data-has-saved-secret="<?php echo ! empty( $connection['mondial_relay']['has_saved_v2_password'] ) ? 'yes' : 'no'; ?>">
+                                                    </label>
+                                                </div>
+                                                    <label class="wms-form-field wms-mr-environment">
+                                                        <span><?php esc_html_e( 'Environment', 'wc-multishipping' ); ?></span>
+                                                        <select class="wms-input" name="wms_mondial_relay_v2_environment" id="wms_mondial_relay_v2_environment">
+                                                            <option value="production" <?php selected( $connection['mondial_relay']['v2_environment'] ?? 'production', 'production' ); ?>><?php esc_html_e( 'Production', 'wc-multishipping' ); ?></option>
+                                                            <option value="sandbox" <?php selected( $connection['mondial_relay']['v2_environment'] ?? 'production', 'sandbox' ); ?>><?php esc_html_e( 'Test (sandbox)', 'wc-multishipping' ); ?></option>
+                                                        </select>
+                                                        <small id="wms-mr-environment-note" data-production="<?php esc_attr_e( 'For real shipments.', 'wc-multishipping' ); ?>" data-sandbox="<?php esc_attr_e( 'Test mode: labels cannot be used to ship parcels.', 'wc-multishipping' ); ?>"><?php echo esc_html( 'sandbox' === ( $connection['mondial_relay']['v2_environment'] ?? 'production' ) ? __( 'Test mode: labels cannot be used to ship parcels.', 'wc-multishipping' ) : __( 'For real shipments.', 'wc-multishipping' ) ); ?></small>
+                                                    </label>
+                                                <div class="wms-inline-actions">
+                                                    <button type="button" class="button" id="wms_mondial_relay_v2_test_credentials"><?php esc_html_e( 'Verify API V2 access', 'wc-multishipping' ); ?></button>
+                                                    <span class="wms-inline-result" id="wms-mondial-relay-v2-test-result" aria-live="polite"></span>
+                                                </div>
+                                                </div>
+                                            </div>
+                                            <?php endif; ?>
                                         </div>
                                     </div>
                                 </section>

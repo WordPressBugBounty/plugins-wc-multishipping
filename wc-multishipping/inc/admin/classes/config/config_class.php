@@ -50,6 +50,8 @@ class config_class
             [
                 'ajaxurl' => admin_url('admin-ajax.php'),
                 'pro_nonce' => wp_create_nonce('wms_chronopost_pro_nonce'),
+                'mr_credentials_nonce' => wp_create_nonce('wms_mondial_relay_credentials'),
+                'settings_nonce' => wp_create_nonce(\WCMultiShipping\inc\admin\classes\abstract_classes\abstract_settings::SETTINGS_NONCE_ACTION),
                 'pro_portal_uri' => $connection['chronopost']['portal_uri'],
                 'pro_portal_payload' => $connection['chronopost']['portal_payload'],
                 'i18n_connecting' => __('Opening Chronopost Pro…', 'wc-multishipping'),

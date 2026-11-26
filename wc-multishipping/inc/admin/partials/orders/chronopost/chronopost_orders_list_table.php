@@ -353,9 +353,9 @@ END_HTML;
 
         foreach ($wms_orders as $one_order_id) {
             $wc_order = wc_get_order($one_order_id);
-            $address = $wc_order->get_shipping_address_1();
-            $address .= !empty($wc_order->get_shipping_address_2()) ? '<br>'.$wc_order->get_shipping_address_2() : '';
-            $address .= '<br>'.$wc_order->get_shipping_postcode().' '.$wc_order->get_shipping_city();
+            $address = esc_html($wc_order->get_shipping_address_1());
+            $address .= !empty($wc_order->get_shipping_address_2()) ? '<br>'.esc_html($wc_order->get_shipping_address_2()) : '';
+            $address .= '<br>'.esc_html($wc_order->get_shipping_postcode()).' '.esc_html($wc_order->get_shipping_city());
 
             $labels = !empty($tracking_numbers[$one_order_id]) ? $tracking_numbers[$one_order_id] : '';
             $shipping_status = $this->is_chronopost_pro_external_label_mode()
@@ -367,11 +367,11 @@ END_HTML;
                 'cb'                  => '<input type="checkbox" />',
                 'wms_id'              => $this->get_order_edit_link($one_order_id),
                 'wms_date'            => $wc_order->get_date_created()->date('m-d-Y'),
-                'wms_customer'        => $wc_order->get_shipping_first_name().' '.$wc_order->get_shipping_last_name(),
+                'wms_customer'        => esc_html($wc_order->get_shipping_first_name()).' '.esc_html($wc_order->get_shipping_last_name()),
                 'wms_address'         => $address,
-                'wms_country'         => $wc_order->get_shipping_country(),
-                'wms_shipping_method' => $wc_order->get_shipping_method(),
-                'wms_woo_status'      => wc_get_order_status_name($wc_order->get_status()),
+                'wms_country'         => esc_html($wc_order->get_shipping_country()),
+                'wms_shipping_method' => esc_html($wc_order->get_shipping_method()),
+                'wms_woo_status'      => esc_html(wc_get_order_status_name($wc_order->get_status())),
                 'wms_shipping_status' => $shipping_status,
             ];
         }

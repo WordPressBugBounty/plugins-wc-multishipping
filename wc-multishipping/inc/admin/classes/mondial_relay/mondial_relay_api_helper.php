@@ -21,6 +21,11 @@ class mondial_relay_api_helper {
 
 	var $error_message = '';
 
+	public static function use_v2_for_labels() {
+
+		return false;
+	}
+
 	public static function get_label_format() {
 		$label_format = get_option( 'wms_mondial_relay_label_format', self::LABEL_FORMAT_A4 );
 		$allowed_formats = [ 
@@ -167,10 +172,11 @@ class mondial_relay_api_helper {
 		return $generator->register_parcels( $params, $context );
 	}
 
-	public function get_labels_from_api( $label_URL, $expedition_number = '' ) {
+	public function get_labels_from_api( $label_URL, $expedition_number = '', $api_version = 'v1' ) {
 		if ( ! wms_is_pro_package() ) {
 			return ( new wms_free_label_proxy_client() )->get_label_pdf( 'mondial_relay', $expedition_number );
 		}
+
 
 		$formatted_label_url = $label_URL;
 		if ( ! empty( $expedition_number ) ) {

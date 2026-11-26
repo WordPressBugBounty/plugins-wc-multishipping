@@ -22,6 +22,9 @@ class ups_settings extends abstract_settings {
 
 	public static function settings_tab() {
 		wp_enqueue_script( 'wms_ups_settings', WMS_ADMIN_JS_URL . 'ups/ups_woocommerce_settings.js?t=' . time(), [ 'jquery' ] );
+		wp_localize_script( 'wms_ups_settings', 'wmsSettings', [
+			'settings_nonce' => wp_create_nonce( self::SETTINGS_NONCE_ACTION ),
+		] );
 		wp_enqueue_style( 'wms_ups_settings', WMS_ADMIN_CSS_URL . 'ups/ups_woocommerce_settings.min.css?t=' . time() );
 		woocommerce_admin_fields( self::get_settings() );
 	}
@@ -323,6 +326,7 @@ class ups_settings extends abstract_settings {
 	public function wms_ups_test_credentials_ajax() {
 		if ( ! current_user_can( 'administrator' ) )
 			exit;
+		$this->wms_verify_settings_nonce();
 
 		$api_key = wms_get_var( 'cmd', 'api_key', '' );
 		$account_number = wms_get_var( 'cmd', 'account_number', '' );

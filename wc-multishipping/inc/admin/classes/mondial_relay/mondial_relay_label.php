@@ -9,6 +9,31 @@ class mondial_relay_label extends abstract_label {
 
 	const SHIPPING_PROVIDER_ID = 'mondial_relay';
 
+	public static function invalidate_sandbox_pdf( $order_id, $tracking_number ) {
+		global $wpdb;
+		return $wpdb->update( $wpdb->prefix . 'wms_labels', [ 'outward_label' => '' ], [ 'order_id' => $order_id, 'shipping_provider' => self::SHIPPING_PROVIDER_ID, 'outward_tracking_number' => $tracking_number ] );
+	}
+
+	public function save_label_in_db( $order_id, $label, $label_format, $tracking_number, $reservation_number, $is_return_label = false, $outward_tracking_number = '' ) {
+		$order = $is_return_label ? null : wc_get_order( $order_id );
+		$shipment = $order ? $order->get_meta( '_wms_mondial_relay_shipment_data', true ) : [];
+		if ( 'v2' === ( $shipment['_wms_outward_parcels']['_wms_label_api_version'] ?? '' ) ) {
+			global $wpdb;
+			$where = [ 'order_id' => $order_id, 'shipping_provider' => self::SHIPPING_PROVIDER_ID, 'outward_tracking_number' => $tracking_number ];
+			$exists = $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$wpdb->prefix}wms_labels WHERE order_id = %d AND shipping_provider = %s AND outward_tracking_number = %s LIMIT 1", $order_id, self::SHIPPING_PROVIDER_ID, $tracking_number ) );
+			if ( $exists ) {
+				$result = $wpdb->update( $wpdb->prefix . 'wms_labels', [
+					'outward_label' => $label,
+					'outward_label_format' => $label_format,
+					'outward_label_created_at' => current_time( 'mysql' ),
+					'outward_reservation_number' => $reservation_number,
+				], $where );
+				return false === $result ? false : true;
+			}
+		}
+		return parent::save_label_in_db( $order_id, $label, $label_format, $tracking_number, $reservation_number, $is_return_label, $outward_tracking_number );
+	}
+
 	protected $fields = array(
 		'Enseigne' => array(
 			'required' => true,
@@ -176,7 +201,7 @@ class mondial_relay_label extends abstract_label {
 	}
 
 	public function build_outcome_payload( $order ) {
-		if ( empty( $this->with_account() ) )
+		if ( empty( $this->with_account( true ) ) )
 			return false;
 		if ( empty( $this->with_shipping_method( $order ) ) )
 			return false;
@@ -188,7 +213,7 @@ class mondial_relay_label extends abstract_label {
 			return false;
 		if ( empty( $this->with_additional_params( $order, false ) ) )
 			return false;
-		if ( empty( $this->with_security() ) )
+		if ( ! mondial_relay_api_helper::use_v2_for_labels() && empty( $this->with_security() ) )
 			return false;
 
 
@@ -210,8 +235,9 @@ class mondial_relay_label extends abstract_label {
 		return true;
 	}
 
-	public function with_account() {
-		$missing_fields = $this->check_required_fields( 'account' );
+	public function with_account( $for_label = false ) {
+		$is_v2 = $for_label && mondial_relay_api_helper::use_v2_for_labels();
+		$missing_fields = $is_v2 ? [] : $this->check_required_fields( 'account' );
 		if ( ! empty( $missing_fields ) ) {
 			$this->errors[] = sprintf(
 				__( 'Some fields are missing in "Account Information" section, please check your %s', 'wc-multishipping' ),
@@ -335,6 +361,19 @@ class mondial_relay_label extends abstract_label {
 		$this->payload['Longueur'] = ceil( $total_length );
 		$this->payload['Taille'] = '';
 		$this->payload['NbColis'] = $number_of_parcel;
+		if ( mondial_relay_api_helper::use_v2_for_labels() ) {
+			if ( ! in_array( get_option( 'woocommerce_dimension_unit', 'cm' ), [ 'm', 'cm', 'mm', 'in', 'yd' ], true ) ) {
+				$this->errors[] = __( 'Select a valid WooCommerce dimension unit before creating a Mondial Relay API V2 label.', 'wc-multishipping' );
+				return false;
+			}
+			$parcel = reset( $parcels_dimensions );
+			$this->payload['_wms_v2_dimensions_cm'] = [];
+			foreach ( [ 'length', 'width', 'height' ] as $key ) {
+				$value = $parcel[ $key ] ?? null;
+				$this->payload['_wms_v2_dimensions_cm'][ $key ] = is_numeric( $value ) && is_finite( (float) $value ) && (float) $value >= 0
+					? wc_get_dimension( (float) $value, 'cm' ) : $value;
+			}
+		}
 
 		return $this;
 	}

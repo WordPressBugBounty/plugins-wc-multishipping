@@ -170,10 +170,13 @@ class chronopost_api_helper {
 			'chronopost_2shop_europe',
 		];
 
+		$exclude_lockers = 'chronopost_relais' === $shipping_method_id
+			&& 'yes' === get_option( 'wms_chronopost_relais_exclude_lockers', 'no' );
+
 		return [
 			'soap_method'  => in_array( $shipping_method_id, $inter_methods, true ) ? 'recherchePointChronopostInter' : 'recherchePointChronopost',
 			'add_address'  => ! in_array( $shipping_method_id, $inter_methods, true ),
-			'dropoff_type' => in_array( $shipping_method_id, $two_shop_methods, true ) ? 'C' : 'P',
+			'dropoff_type' => ( $exclude_lockers || in_array( $shipping_method_id, $two_shop_methods, true ) ) ? 'C' : 'P',
 			'product_code' => $this->get_shipping_method_product_code( $shipping_method_id ),
 		];
 	}

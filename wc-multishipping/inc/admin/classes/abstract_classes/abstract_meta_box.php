@@ -59,7 +59,11 @@ abstract class abstract_meta_box {
 				) . '</a>';
 			}
 			if ( ! empty( $tracking_numbers[ $one_label_type ] ) ) {
-				$download_link[ $one_label_type ] = ( count( $tracking_numbers[ $one_label_type ] ) <= 1 ) ? $label_class::get_url_for_download_label( $tracking_numbers[ $one_label_type ][0] ) : $label_class::get_url_for_download_labels_zip( $tracking_numbers[ $one_label_type ] );
+				$order_id = 'mondial_relay' === static::SHIPPING_PROVIDER_ID ? $order->get_id() : null;
+				$numbers = $tracking_numbers[ $one_label_type ];
+				$download_link[ $one_label_type ] = count( $numbers ) === 1
+					? $label_class::get_url_for_download_label( $numbers[0], $order_id )
+					: $label_class::get_url_for_download_labels_zip( $numbers, null === $order_id ? [] : array_fill( 0, count( $numbers ), $order_id ) );
 			}
 		}
 
@@ -144,7 +148,7 @@ abstract class abstract_meta_box {
 		if ( empty( $shipment_data['_wms_outward_parcels']['_wms_parcels'] ) )
 			return;
 
-		$can_generate = $this->can_generate_label();
+		$can_generate = $this->can_generate_label( true );
 		?>
 		<tbody id="wms_meta_box_generate_inward_label_button">
 			<tr>
@@ -193,6 +197,7 @@ abstract class abstract_meta_box {
 		$upgrade_url = wms_telemetry::get_pro_upgrade_url( 'order_metabox', $feature, 1 );
 		$supports_free_labels = in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true );
 		$remaining = $supports_free_labels ? ( new wms_free_label_proxy_client() )->get_remaining() : 0;
+		$has_pending = $supports_free_labels && wms_free_label_proxy_client::has_pending_operation( static::SHIPPING_PROVIDER_ID, $this->order->get_id(), 'inward_label' === $feature );
 
 		if ( $supports_free_labels ) {
 			?>
@@ -201,6 +206,8 @@ abstract class abstract_meta_box {
 					<strong><?php echo esc_html( sprintf( _n( '%d génération d’étiquette gratuite restante', '%d générations d’étiquettes gratuites restantes', $remaining, 'wc-multishipping' ), $remaining ) ); ?></strong>
 					<p><?php esc_html_e( 'Créez cette étiquette dans WooCommerce. Les données nécessaires sont transmises de façon sécurisée à WcMultiShipping puis au transporteur, sans être conservées.', 'wc-multishipping' ); ?></p>
 					<p><strong><?php esc_html_e( 'Besoin de plus ? La version PRO permet des générations illimitées.', 'wc-multishipping' ); ?></strong></p>
+				<?php elseif ( $has_pending ) : ?>
+					<p><?php esc_html_e( 'A previous generation is pending. Retry to recover its result without creating another shipment.', 'wc-multishipping' ); ?></p>
 				<?php else : ?>
 					<strong><?php esc_html_e( 'Vos 3 générations gratuites ont été utilisées.', 'wc-multishipping' ); ?></strong>
 					<p><?php esc_html_e( 'Passez à la version PRO pour continuer à créer toutes vos étiquettes directement dans WooCommerce, sans limite.', 'wc-multishipping' ); ?></p>
@@ -223,7 +230,7 @@ abstract class abstract_meta_box {
 		<?php
 	}
 
-	private function can_generate_label() {
+	private function can_generate_label( $is_return_order = false ) {
 		if ( ! wms_table_exists() ) {
 			return false;
 		}
@@ -236,7 +243,8 @@ abstract class abstract_meta_box {
 			return false;
 		}
 
-		return ( new wms_free_label_proxy_client() )->get_remaining() > 0;
+		return ( new wms_free_label_proxy_client() )->get_remaining() > 0
+			|| wms_free_label_proxy_client::has_pending_operation( static::SHIPPING_PROVIDER_ID, $this->order->get_id(), $is_return_order );
 	}
 
 	protected function display_hidden_inputs() {

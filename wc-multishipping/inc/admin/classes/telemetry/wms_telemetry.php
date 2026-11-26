@@ -318,6 +318,7 @@ class wms_telemetry {
 	private static function get_context() {
 		return [
 			'plugin_version' => defined( 'WMS_VERSION' ) ? WMS_VERSION : '',
+			'updater_auth_version' => function_exists( 'wms_is_pro_package' ) && wms_is_pro_package() ? 1 : 0,
 			'plan_tier' => function_exists( 'wms_is_pro_package' ) && wms_is_pro_package() ? 'pro' : 'free',
 			'wp_version_major' => self::major_version( get_bloginfo( 'version' ) ),
 			'wc_version_major' => self::major_version( defined( 'WC_VERSION' ) ? WC_VERSION : '' ),
