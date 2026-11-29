@@ -4,7 +4,6 @@ namespace WCMultiShipping\inc\front;
 
 use WCMultiShipping\inc\front\pickup\chronopost\chronopost_pickup_widget;
 use WCMultiShipping\inc\front\pickup\mondial_relay\mondial_relay_pickup_widget;
-use WCMultiShipping\inc\front\pickup\ups\ups_pickup_widget;
 
 use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_helper;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_helper;
@@ -18,7 +17,6 @@ class wms_front_init {
 	public function __construct() {
 		chronopost_pickup_widget::register_hooks();
 		mondial_relay_pickup_widget::register_hooks();
-		ups_pickup_widget::register_hooks();
 
 		$chronopost_helper = new chronopost_helper();
 		$mondial_relay_helper = new mondial_relay_helper();

@@ -146,7 +146,16 @@ class chronopost_abstract_shipping extends abstract_shipping {
 			],
 		];
 
-		if ( ! in_array( $this->id, [ 'chronopost_express', 'chronopost_classic', 'chronopost_classic_fresh', 'chronopost_relais', 'chronopost_precise', 'chronopost_relais_europe', 'chronopost_relais_dom', 'chronopost_2shop', 'chronopost_2shop_europe' ] ) ) {
+		if ( 'chronopost_relais' === $this->id ) {
+			$this->instance_form_fields['relais_exclude_lockers'] = [
+				'title' => __( 'Exclure les consignes', 'wc-multishipping' ),
+				'type' => 'checkbox',
+				'description' => __( 'Proposer uniquement les relais commerçants Pickup, sans consignes automatiques (Lockers / Pickup Station).', 'wc-multishipping' ),
+				'default' => chronopost_api_helper::should_exclude_relay_lockers( $this->id ) ? 'yes' : 'no',
+			];
+		}
+
+		if ( ! in_array( $this->id, [ 'chronopost_express', 'chronopost_classic', 'chronopost_classic_fresh', 'chronopost_consigne', 'chronopost_relais', 'chronopost_precise', 'chronopost_relais_europe', 'chronopost_relais_dom', 'chronopost_2shop', 'chronopost_2shop_europe' ] ) ) {
 
 			$this->instance_form_fields['deliver_on_saturday'] = [ 
 				'title' => __( 'Deliver on Saturday?', 'wc-multishipping' ),

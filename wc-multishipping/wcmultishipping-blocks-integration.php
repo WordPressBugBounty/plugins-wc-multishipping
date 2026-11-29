@@ -93,8 +93,6 @@ class Wcmultishipping_Blocks_Integration implements IntegrationInterface
         else
             $MR_modal_id = 'wms_pickup_open_modal_mondial_relay';
 
-        $UPS_map_to_use = get_option('wms_ups_section_pickup_points_map_type', 'openstreetmap');
-        $UPS_modal_id = $UPS_map_to_use == 'openstreetmap' ? 'wms_pickup_open_modal_openstreetmap' : 'wms_pickup_open_modal_google_maps';
 
         $data = array(
             'wcmultishipping-active'    => true,
@@ -104,7 +102,6 @@ class Wcmultishipping_Blocks_Integration implements IntegrationInterface
             'choose-pickup-text'        => __('Choose a pickup point', 'wc-multishipping'),
             'chronopost_modal_id'       => $chronopost_modal_id,
             'mondial_relay_modal_id'    => $MR_modal_id,
-            'ups_modal_id'              => $UPS_modal_id,
         );
 
         return $data;

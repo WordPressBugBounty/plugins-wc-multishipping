@@ -4,7 +4,7 @@ Donate link:
 Tags: WooCommerce, Mondial Relay, Chronopost
 Requires at least: 4.7
 Tested up to: 7.1
-Stable tag: 3.0.8
+Stable tag: 3.0.9
 Requires PHP: 5.7
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -75,15 +75,7 @@ This plugin connects to external third-party services to provide shipping functi
 - **Terms of service**: https://www.chronopost.fr/fr/conditions-generales
 - **Privacy policy**: https://www.chronopost.fr/fr/donnees-personnelles
 
-**3. UPS API**
-- **Purpose**: Calculate shipping rates and generate shipping labels for UPS deliveries.
-- **Data sent**: Order details (weight, dimensions, destination address), customer information (name, address, phone).
-- **When**: When customers select UPS shipping methods during checkout, and when store administrators generate shipping labels.
-- **Service provider**: United Parcel Service (UPS)
-- **Terms of service**: https://www.ups.com/us/en/help-center/legal-terms-conditions.page
-- **Privacy policy**: https://www.ups.com/us/en/help-center/legal-terms-conditions/privacy-notice.page
-
-**4. WCMultiShipping Service (wcmultishipping.com)**
+**3. WCMultiShipping Service (wcmultishipping.com)**
 - **Purpose**: Plugin registration and license validation; free-trial label generation and quota management; fallback label downloads; product usage and reliability statistics; optional deactivation feedback.
 - **Data sent**:
   - Registration: The email address submitted during setup, site URL, whether carrier settings already exist, and a persistent installation identifier. License-related requests also include the license key where applicable.
@@ -136,6 +128,11 @@ We provide a detailed setup guide on our website. You can follow the steps here:
 3. Chronopost shipping methods configuration
 
 == Changelog ==
+
+= 3.0.9 =
+Fixed the classic checkout remaining blocked after selecting a Mondial Relay pickup point.
+Added Chronopost Consigne and per-shipping-method locker settings for Chrono Relais.
+* Removed: UPS integration (no longer supported)
 
 = 3.0.8 =
 Security update: hardened pickup-point changes in the WooCommerce order editor.
@@ -239,12 +236,10 @@ WooCommerce x Gutenberg fix
 
 = 2.3.0 - August 2023 =
 Packaging weight fix (kg vs g)
-UPS shipping point fix
 
 = 2.2.0 - July 2023 =
 Chronopost Adress Fix
 Download as PDF when there's only one label
-UPS integration fix
 WooCommerce block
 
 = 2.1.8 - 07 February 2023 =

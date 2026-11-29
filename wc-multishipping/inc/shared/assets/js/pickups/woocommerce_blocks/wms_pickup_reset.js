@@ -29,7 +29,6 @@
         if (!method) return null;
         if (method.indexOf('mondial_relay') !== -1) return 'mondial_relay';
         if (method.indexOf('chronopost') !== -1) return 'chronopost';
-        if (method.indexOf('ups') !== -1) return 'ups';
         return null;
     }
 

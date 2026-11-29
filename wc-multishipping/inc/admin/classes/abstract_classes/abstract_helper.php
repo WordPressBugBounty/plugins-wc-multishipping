@@ -3,6 +3,7 @@
 namespace WCMultiShipping\inc\admin\classes\abstract_classes;
 
 use WCMultiShipping\inc\admin\classes\config\config_class;
+use WCMultiShipping\inc\admin\classes\chronopost\chronopost_api_helper;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -270,8 +271,7 @@ abstract class abstract_helper {
 				$relay_info = array_map( 'sanitize_text_field', $relay_info );
 			}
 
-			if ( 'chronopost_relais' === $new_method
-				&& 'yes' === get_option( 'wms_chronopost_relais_exclude_lockers', 'no' )
+			if ( ( 'chronopost_consigne' === $new_method || chronopost_api_helper::should_exclude_relay_lockers( $new_method ) )
 				&& ( empty( $wms_pickup_point ) || empty( $relay_info['pickup_name'] ) ) ) {
 				return;
 			}

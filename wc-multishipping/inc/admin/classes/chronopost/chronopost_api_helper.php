@@ -51,9 +51,9 @@ class chronopost_api_helper {
 			return $this->build_pickup_error( __( 'Invalid pickup point request.', 'wc-multishipping' ) );
 		}
 
-		$shipping_method_id = $this->normalize_shipping_method_id( $params['shipping_method_id'] ?? $params['method_id'] ?? '' );
-		if ( ! empty( $shipping_method_id ) ) {
-			return $this->search_relay_points( $shipping_method_id, $params );
+		$rate_id = $params['shipping_method_id'] ?? $params['method_id'] ?? '';
+		if ( ! empty( $this->normalize_shipping_method_id( $rate_id ) ) ) {
+			return $this->search_relay_points( $rate_id, $params );
 		}
 
 		$soap_method = $this->resolve_pickup_soap_method_from_params( $params );
@@ -62,8 +62,13 @@ class chronopost_api_helper {
 	}
 
 	public function search_relay_points( $shipping_method_id, array $address = [] ) {
-		$shipping_method_id = $this->normalize_shipping_method_id( $shipping_method_id );
-		if ( empty( $shipping_method_id ) ) {
+		if ( is_string( $shipping_method_id ) ) {
+			$shipping_method_id = trim( $shipping_method_id );
+		}
+		if ( ! is_string( $shipping_method_id ) || ! preg_match( '/^chronopost_[a-z0-9_]+(?::[1-9][0-9]*)?$/D', $shipping_method_id ) ) {
+			return $this->build_pickup_error( __( 'Invalid pickup point request.', 'wc-multishipping' ) );
+		}
+		if ( empty( $this->normalize_shipping_method_id( $shipping_method_id ) ) ) {
 			return $this->build_pickup_error( __( 'Shipping method not found for relay lookup.', 'wc-multishipping' ) );
 		}
 
@@ -154,8 +159,26 @@ class chronopost_api_helper {
 		];
 	}
 
-	private function get_relay_method_config( $shipping_method_id ) {
-		$shipping_method_id = $this->normalize_shipping_method_id( $shipping_method_id );
+	public static function should_exclude_relay_lockers( $rate_id ) {
+		$rate_parts = explode( ':', trim( (string) $rate_id ), 3 );
+		if ( 'chronopost_relais' !== trim( $rate_parts[0] ) ) {
+			return false;
+		}
+
+		$instance_id = $rate_parts[1] ?? '';
+		if ( preg_match( '/^[1-9][0-9]*$/D', $instance_id ) ) {
+			$settings = get_option( 'woocommerce_chronopost_relais_' . $instance_id . '_settings', [] );
+			$exclude_lockers = is_array( $settings ) ? ( $settings['relais_exclude_lockers'] ?? null ) : null;
+			if ( in_array( $exclude_lockers, [ 'yes', 'no' ], true ) ) {
+				return 'yes' === $exclude_lockers;
+			}
+		}
+
+		return 'yes' === get_option( 'wms_chronopost_relais_exclude_lockers', 'no' );
+	}
+
+	private function get_relay_method_config( $rate_id ) {
+		$shipping_method_id = $this->normalize_shipping_method_id( $rate_id );
 		if ( empty( $shipping_method_id ) ) {
 			return null;
 		}
@@ -170,13 +193,12 @@ class chronopost_api_helper {
 			'chronopost_2shop_europe',
 		];
 
-		$exclude_lockers = 'chronopost_relais' === $shipping_method_id
-			&& 'yes' === get_option( 'wms_chronopost_relais_exclude_lockers', 'no' );
+		$exclude_lockers = self::should_exclude_relay_lockers( $rate_id );
 
 		return [
 			'soap_method'  => in_array( $shipping_method_id, $inter_methods, true ) ? 'recherchePointChronopostInter' : 'recherchePointChronopost',
 			'add_address'  => ! in_array( $shipping_method_id, $inter_methods, true ),
-			'dropoff_type' => ( $exclude_lockers || in_array( $shipping_method_id, $two_shop_methods, true ) ) ? 'C' : 'P',
+			'dropoff_type' => 'chronopost_consigne' === $shipping_method_id ? 'L' : ( ( $exclude_lockers || in_array( $shipping_method_id, $two_shop_methods, true ) ) ? 'C' : 'P' ),
 			'product_code' => $this->get_shipping_method_product_code( $shipping_method_id ),
 		];
 	}
@@ -192,6 +214,7 @@ class chronopost_api_helper {
 		}
 
 		$fallback_codes = [
+			'chronopost_consigne'         => '86',
 			'chronopost_relais'           => '86',
 			'chronopost_relais_europe'    => '49',
 			'chronopost_relais_dom'       => '4P',

@@ -100,6 +100,18 @@ class chronopost_pickup_widget extends abstract_pickup_widget
                 }
             }
 
+            if ( is_string( $shipping_method_id ) && 'chronopost_consigne' === explode( ':', $shipping_method_id )[0] ) {
+                $canonical = [
+                    'id' => sanitize_text_field( (string) ( $one_pickup->identifiant ?? '' ) ),
+                    'name' => sanitize_text_field( (string) ( $one_pickup->nom ?? '' ) ),
+                    'address' => sanitize_text_field( (string) ( $one_pickup->adresse1 ?? '' ) ),
+                    'city' => sanitize_text_field( (string) ( $one_pickup->localite ?? '' ) ),
+                    'zip_code' => sanitize_text_field( (string) ( $one_pickup->codePostal ?? '' ) ),
+                    'country' => sanitize_text_field( (string) ( $one_pickup->codePays ?? '' ) ),
+                ];
+                $additional_pickup['selection_proof'] = static::sign_consigne_point( $shipping_method_id, $canonical );
+            }
+
             $pickup_points[] = $additional_pickup;
         }
 

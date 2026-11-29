@@ -39,6 +39,8 @@ abstract class abstract_pickup_widget {
 		add_action( 'woocommerce_checkout_order_created', [ $page, 'apply_pickup_address' ], 10, 1 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', [ $page, 'apply_pickup_address' ], 20, 1 );
 
+		add_filter( 'woocommerce_cart_shipping_packages', [ $page, 'add_consigne_package_context' ], PHP_INT_MAX );
+		add_action( 'woocommerce_store_api_cart_errors', [ $page, 'validate_consigne_packages' ], 10, 1 );
 		add_action( 'woocommerce_after_checkout_validation', [ $page, 'prevent_checkout_process' ], 10, 2 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', [ $page, 'prevent_checkout_process' ], 10, 2 );
 
@@ -86,12 +88,69 @@ abstract class abstract_pickup_widget {
 			$pickup_country = "0" . strval( $pickup_zip_code );
 
 		$shipping_method_name   = '';
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID && WC()->cart ) {
+			$shipping = WC()->shipping();
+			if ( $shipping && empty( $shipping->get_packages() ) ) {
+				$shipping->calculate_shipping( WC()->cart->get_shipping_packages() );
+			}
+		}
 		$chosen_shipping_methods = WC()->session ? WC()->session->get( 'chosen_shipping_methods' ) : [];
+		$chosen_shipping_methods = static::active_package_rates( $chosen_shipping_methods );
 		if ( ! empty( $chosen_shipping_methods ) && is_array( $chosen_shipping_methods ) ) {
 			$selected_shipping_method_value = reset( $chosen_shipping_methods );
 			if ( ! empty( $selected_shipping_method_value ) ) {
 				$shipping_method_name = explode( ":", $selected_shipping_method_value )[0];
 			}
+		}
+
+		$lookup_rate = wms_get_var( 'string', 'shipping_method_id', '' );
+		if ( ! is_string( $lookup_rate ) ) {
+			wp_send_json( [ 'error' => true, 'error_message' => __( 'Please select a pick-up point', 'wc-multishipping' ) ] );
+			return;
+		}
+		if ( 'chronopost' !== static::SHIPPING_PROVIDER_ID && '' !== $lookup_rate ) {
+			$posted_method = explode( ':', $lookup_rate )[0];
+			$order_class   = static::get_order_class();
+			if ( ! in_array( $posted_method, $order_class::ID_SHIPPING_METHODS_RELAY, true ) ) {
+				wp_send_json( [ 'error' => true, 'error_message' => __( 'Please select a pick-up point', 'wc-multishipping' ) ] );
+				return;
+			}
+			$shipping_method_name = $posted_method;
+		}
+		if ( 'chronopost' !== static::SHIPPING_PROVIDER_ID && '' === $lookup_rate ) {
+			$order_class = static::get_order_class();
+			if ( ! in_array( $shipping_method_name, $order_class::ID_SHIPPING_METHODS_RELAY, true ) ) {
+				wp_send_json( [ 'error' => true, 'error_message' => __( 'Please select a pick-up point', 'wc-multishipping' ) ] );
+				return;
+			}
+		}
+		$active_rate = ! empty( $chosen_shipping_methods ) ? (string) reset( $chosen_shipping_methods ) : '';
+		$lookup_method = explode( ':', $lookup_rate )[0];
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID
+			&& ( in_array( $lookup_method, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+				|| in_array( $shipping_method_name, [ 'chronopost_relais', 'chronopost_consigne' ], true ) ) ) {
+			$packages = static::current_pickup_packages();
+			$first_package = reset( $packages );
+			$rate_unavailable = is_array( $first_package ) && isset( $first_package['rates'] )
+				&& ! isset( $first_package['rates'][ $active_rate ] );
+			if ( $rate_unavailable || '' === $lookup_rate || ( false !== strpos( $lookup_rate, ':' ) && $lookup_rate !== $active_rate ) ) {
+				wp_send_json( [ 'error' => true, 'error_message' => __( 'Please select a pick-up point', 'wc-multishipping' ) ] );
+				return;
+			}
+			$shipping_method_name = $lookup_method;
+		}
+
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID && 'chronopost_consigne' === $shipping_method_name ) {
+			$point = static::verify_consigne_point( wms_get_var( 'string', 'pickup_proof', '' ), $active_rate, $pickup_id );
+			if ( ! is_array( $point ) ) {
+				wp_send_json( [ 'error' => true, 'error_message' => __( 'Please search again and select a pick-up point', 'wc-multishipping' ) ] );
+				return;
+			}
+			$pickup_name = $point['name'] ?? '';
+			$pickup_address = $point['address'] ?? '';
+			$pickup_city = $point['city'] ?? '';
+			$pickup_zip_code = $point['zip_code'] ?? '';
+			$pickup_country = $point['country'] ?? '';
 		}
 
 		$pickup_info = [ 
@@ -103,6 +162,7 @@ abstract class abstract_pickup_widget {
 			'pickup_country'  => $pickup_country,
 			'pickup_provider' => $pickup_provider,
 			'shipping_method' => $shipping_method_name,
+			'shipping_rate'   => (string) ( $lookup_rate ?: ( $selected_shipping_method_value ?? '' ) ),
 		];
 
 		if ( empty( $pickup_id ) || empty( $pickup_name ) || empty( $pickup_address ) || empty( $pickup_city ) || empty( $pickup_zip_code ) || empty( $pickup_country ) ) {
@@ -157,6 +217,17 @@ abstract class abstract_pickup_widget {
 
 
 		$wc_session = WC()->session;
+		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+			&& ( $wc_session->chosen_shipping_methods[ $index ] ?? '' ) !== $method->get_id() ) {
+			return;
+		}
+		$selected_rates = static::active_package_rates( $wc_session->chosen_shipping_methods );
+		reset( $selected_rates );
+		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+			&& (string) $index !== (string) key( $selected_rates ) ) {
+			echo '<p class="wms-pickup-package-unavailable">' . esc_html__( 'Chronopost pickup selection is available only for the first shipping package. Please choose another delivery method for this package.', 'wc-multishipping' ) . '</p>';
+			return;
+		}
 		$chosen_shipping_methods = substr( $wc_session->chosen_shipping_methods[ $index ], 0, strpos( $wc_session->chosen_shipping_methods[ $index ], ':' ) );
 
 		if ( ! in_array( $chosen_shipping_methods, $available_relay_shipping_methods ) || $chosen_shipping_methods != $method_id ) {
@@ -170,6 +241,11 @@ abstract class abstract_pickup_widget {
 		$countries = $countries_obj->__get( 'countries' );
 
 		$pickup_info = WC()->session->get( static::PICKUP_LOCATION_SESSION_VAR_NAME );
+		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $method->get_id() ) {
+			$pickup_info = [];
+		}
+
 
 		$map_to_use = get_option( 'wms_' . static::SHIPPING_PROVIDER_ID . '_section_pickup_points_map_type', 'openstreetmap' );
 
@@ -246,6 +322,7 @@ abstract class abstract_pickup_widget {
 		}
 
 		$selected_shipping_method = WC()->session->get( 'chosen_shipping_methods' );
+		$selected_shipping_method = static::active_package_rates( $selected_shipping_method );
 		if ( empty( $selected_shipping_method ) || ! is_array( $selected_shipping_method ) ) {
 			return $order_button;
 		}
@@ -267,9 +344,14 @@ abstract class abstract_pickup_widget {
 				$has_valid_pickup = false;
 			}
 		} elseif ( $has_valid_pickup && ! isset( $pickup_info['shipping_method'] ) ) {
-			if ( strpos( $method_id, $pickup_info['pickup_provider'] ) === false ) {
+			if ( 'chronopost_consigne' === $method_id || strpos( $method_id, $pickup_info['pickup_provider'] ) === false ) {
 				$has_valid_pickup = false;
 			}
+		}
+
+		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $selected_shipping_method_value ) {
+			$has_valid_pickup = false;
 		}
 
 		if ( $has_valid_pickup ) {
@@ -281,6 +363,76 @@ abstract class abstract_pickup_widget {
 		return '<button type="submit" disabled class="button alt" name="woocommerce_checkout_place_order" id="place_order">' . wms_display_value( $textButton ) . '</button>';
 	}
 
+	public static function sign_consigne_point( $rate, array $point ) {
+		$session = WC()->session;
+		if ( ! $session || ! $session->get_customer_id() ) { return ''; }
+		$payload = base64_encode( wp_json_encode( [ 'rate' => $rate, 'point' => $point, 'tick' => (int) wp_nonce_tick( 'wms_consigne_lookup' ) ] ) );
+		$signature = hash_hmac( 'sha256', $session->get_customer_id() . '|' . $payload, wp_salt( 'nonce' ) );
+		return $payload . '.' . $signature;
+	}
+
+	public static function verify_consigne_point( $proof, $rate, $id ) {
+		$session = WC()->session;
+		if ( ! is_string( $proof ) || strlen( $proof ) > 8192 || ! $session || ! $session->get_customer_id() ) { return null; }
+		$parts = explode( '.', $proof );
+		if ( count( $parts ) !== 2 || ! hash_equals( hash_hmac( 'sha256', $session->get_customer_id() . '|' . $parts[0], wp_salt( 'nonce' ) ), $parts[1] ) ) { return null; }
+		$data = json_decode( base64_decode( $parts[0], true ), true );
+		$tick = (int) wp_nonce_tick( 'wms_consigne_lookup' );
+		if ( ! is_array( $data ) || ! in_array( $data['tick'] ?? null, [ $tick, $tick - 1 ], true )
+			|| ( $data['rate'] ?? '' ) !== $rate || ! is_array( $data['point'] ?? null )
+			|| (string) ( $data['point']['id'] ?? '' ) !== (string) $id ) { return null; }
+		return $data['point'];
+	}
+
+	public static function current_pickup_packages() {
+		$shipping = WC()->shipping();
+		$packages = $shipping ? $shipping->get_packages() : [];
+		return ! empty( $packages ) ? $packages : ( WC()->cart ? WC()->cart->get_shipping_packages() : [] );
+	}
+
+	public static function active_package_rates( $rates ) {
+		if ( 'chronopost' !== static::SHIPPING_PROVIDER_ID || ! is_array( $rates ) ) {
+			return $rates;
+		}
+		$active = [];
+		foreach ( static::current_pickup_packages() as $key => $package ) {
+			$active[ $key ] = $rates[ $key ] ?? '';
+		}
+		return $active;
+	}
+
+	public function add_consigne_package_context( $packages ) {
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID && is_array( $packages ) ) {
+			foreach ( $packages as &$package ) {
+				$package['wms_consigne_single_package'] = 1 === count( $packages );
+			}
+			unset( $package );
+		}
+		return $packages;
+	}
+
+	public function validate_consigne_packages( $errors = null ) {
+		$selected_shipping_method = WC()->session ? WC()->session->get( 'chosen_shipping_methods' ) : [];
+		$selected_shipping_method = static::active_package_rates( $selected_shipping_method );
+		if ( ! is_array( $selected_shipping_method ) ) { return; }
+
+		$packages = static::current_pickup_packages();
+		if ( 'chronopost' === static::SHIPPING_PROVIDER_ID && count( $packages ) > 1 ) {
+			foreach ( $packages as $package_key => $package ) {
+				$rate = $selected_shipping_method[ $package_key ] ?? '';
+				if ( is_string( $rate ) && 'chronopost_consigne' === explode( ':', $rate )[0] ) {
+					$message = __( 'Chronopost Consigne is unavailable for orders with multiple shipping packages. Please choose another shipping method.', 'wc-multishipping' );
+					if ( $errors ) {
+						$errors->add( 'validation', $message );
+						return;
+					}
+					throw new \Exception( $message );
+				}
+			}
+		}
+
+	}
+
 	public function prevent_checkout_process( $fields = [], $errors = null ) {
 	
 		if ( ! WC()->cart->needs_shipping() ) {
@@ -288,9 +440,12 @@ abstract class abstract_pickup_widget {
 		}
 
 		$selected_shipping_method = WC()->session->get( 'chosen_shipping_methods' );
+		$selected_shipping_method = static::active_package_rates( $selected_shipping_method );
 		if ( empty( $selected_shipping_method ) || ! is_array( $selected_shipping_method ) ) {
 			return;
 		}
+
+		$this->validate_consigne_packages( $errors );
 
 		$selected_shipping_method_value = reset( $selected_shipping_method );
 		$selected_shipping_method_name = explode( ':', $selected_shipping_method_value )[0];
@@ -307,9 +462,14 @@ abstract class abstract_pickup_widget {
 				$has_valid_pickup = false;
 			}
 		} elseif ( $has_valid_pickup && ! isset( $pickup_info['shipping_method'] ) ) {
-			if ( strpos( $selected_shipping_method_name, $pickup_info['pickup_provider'] ) === false ) {
+			if ( 'chronopost_consigne' === $selected_shipping_method_name || strpos( $selected_shipping_method_name, $pickup_info['pickup_provider'] ) === false ) {
 				$has_valid_pickup = false;
 			}
+		}
+
+		if ( in_array( $selected_shipping_method_name, [ 'chronopost_relais', 'chronopost_consigne' ], true )
+			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $selected_shipping_method_value ) {
+			$has_valid_pickup = false;
 		}
 
 		if ( ! $has_valid_pickup ) {

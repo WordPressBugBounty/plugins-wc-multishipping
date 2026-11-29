@@ -170,13 +170,6 @@ class chronopost_settings extends abstract_settings {
 				"type" => "title",
 				"title" => __( "Pickup Points Map", "wc-multishipping" ),
 			],
-			[
-				"id" => "wms_chronopost_relais_exclude_lockers",
-				"type" => "checkbox",
-				"title" => __( "Chrono Relais 13 : exclure les consignes", "wc-multishipping" ),
-				"desc" => __( "Proposer uniquement les relais commerçants Pickup, sans consignes automatiques (Lockers / Pickup Station). Ce réglage concerne uniquement Chrono Relais 13, pour toutes ses zones de livraison.", "wc-multishipping" ),
-				"default" => "no",
-			],
 			[ 
 				"id" => "wms_chronopost_section_pickup_points_map_type",
 				"type" => "select",

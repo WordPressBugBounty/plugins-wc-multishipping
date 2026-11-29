@@ -44,6 +44,7 @@ class chronopost_order extends abstract_order {
 		'chronopost_classic_fresh' => 'Chronopost Classic Fresh',
 		'chronopost_express' => 'Chronopost Express',
 		'chronopost_precise' => 'Chronopost Precise',
+		'chronopost_consigne' => 'Chronopost Consigne',
 		'chronopost_relais' => 'Chronopost Relais',
 		'chronopost_relais_dom' => 'Chronopost Relais DOM',
 		'chronopost_relais_europe' => 'Chronopost Relais Europe',
@@ -53,6 +54,7 @@ class chronopost_order extends abstract_order {
 	];
 
 	const ID_SHIPPING_METHODS_RELAY = [ 
+		'chronopost_consigne',
 		'chronopost_relais',
 		'chronopost_relais_europe',
 		'chronopost_relais_dom',

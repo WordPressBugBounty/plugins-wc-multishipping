@@ -122,7 +122,7 @@ class chronopost_label extends abstract_label {
 				return false;
 
 			$address_type = 'shipping';
-			if ( $shipping_method_name == 'chronopost_relais' || $shipping_method_name == 'chronopost_relais_europe' || $shipping_method_name == 'chronopost_relais_dom' ) {
+			if ( $shipping_method_name == 'chronopost_consigne' || $shipping_method_name == 'chronopost_relais' || $shipping_method_name == 'chronopost_relais_europe' || $shipping_method_name == 'chronopost_relais_dom' ) {
 				$address_type = 'billing';
 			}
 

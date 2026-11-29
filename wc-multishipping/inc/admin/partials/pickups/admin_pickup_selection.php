@@ -1,4 +1,6 @@
 <?php
+use WCMultiShipping\inc\admin\classes\chronopost\chronopost_api_helper;
+
 if (!wp_style_is('wms_pickup_CSS', 'enqueued')) { ?>
 
 	<div id="wms_pickup_selected">

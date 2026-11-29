@@ -2,7 +2,7 @@
 /*
 Plugin Name: WCMultiShipping — Mondial Relay, Inpost & Chronopost for WooCommerce
 Description: Create Chronopost & Mondial relay shipping labels and send them easily.
-Version: 3.0.8
+Version: 3.0.9
 Author: Mondial Relay WooCommerce - WCMultiShipping
 Author URI: https://www.wcmultishipping.com/fr/mondial-relay-woocommerce/
 Requires Plugins: woocommerce
@@ -23,6 +23,8 @@ use WCMultiShipping\inc\admin\wms_admin_init;
 use WCMultiShipping\inc\front\wms_front_init;
 
 defined( 'ABSPATH' ) or die( 'Sorry you can\'t...' );
+
+require_once __DIR__ . '/inc/helpers/shipping-registry-revision.php';
 
 if ( ! defined( 'DS' ) )
 	define( 'DS', DIRECTORY_SEPARATOR );
@@ -93,7 +95,7 @@ add_action( 'enqueue_block_assets', function () {
 	$asset_manager = \WCMultiShipping\inc\helpers\classes\wms_asset_manager::get_instance();
 	$asset_manager->register_pickup_scripts();
 
-	$shipping_providers = [ "chronopost", "mondial_relay", "ups" ];
+	$shipping_providers = [ "chronopost", "mondial_relay" ];
 	$providers_config = [];
 	$google_maps_is_used = $mondial_relay_map_is_used = $open_street_maps_is_used = false;
 
