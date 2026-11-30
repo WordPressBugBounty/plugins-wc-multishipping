@@ -17,12 +17,10 @@
             }
         }
 
-        var traditionalSelected = document.querySelector('input[name^="shipping_method"]:checked');
-        if (traditionalSelected) {
-            return traditionalSelected.value;
-        }
-
-        return null;
+        var first = document.querySelector('input[name^="shipping_method["]');
+        if (!first) return null;
+        var selected = first.type === 'hidden' ? first : document.querySelector('input[name="' + first.name + '"]:checked');
+        return selected ? selected.value : null;
     }
 
     function getProviderFromMethod(method) {
@@ -76,6 +74,9 @@
             lastShippingMethod = null;
             return;
         }
+
+        var receipt = document.querySelector('form.checkout [name="wms_mr_pickup_receipt"]');
+        if (receipt && receipt.dataset.rate !== selected) receipt.remove();
 
         if (lastShippingMethod === null) {
             lastShippingMethod = selected;

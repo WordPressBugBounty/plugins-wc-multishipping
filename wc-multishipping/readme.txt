@@ -4,7 +4,7 @@ Donate link:
 Tags: WooCommerce, Mondial Relay, Chronopost
 Requires at least: 4.7
 Tested up to: 7.1
-Stable tag: 3.0.9
+Stable tag: 3.0.10
 Requires PHP: 5.7
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -128,6 +128,10 @@ We provide a detailed setup guide on our website. You can follow the steps here:
 3. Chronopost shipping methods configuration
 
 == Changelog ==
+
+= 3.0.10 =
+Fixed Mondial Relay pickup selection across classic checkout requests.
+Fixed pickup receipt invalidation when the first package shipping rate changes.
 
 = 3.0.9 =
 Fixed the classic checkout remaining blocked after selecting a Mondial Relay pickup point.

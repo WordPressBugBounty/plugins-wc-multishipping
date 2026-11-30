@@ -174,10 +174,19 @@ abstract class abstract_pickup_widget {
 
 		WC()->session->set( static::PICKUP_LOCATION_SESSION_VAR_NAME, $pickup_info );
 
-		wp_send_json( [ 
-			'error' => false,
-			'error_message' => '',
-		] );
+		wp_send_json( static::pickup_saved_response( $pickup_info ) );
+	}
+
+	protected static function pickup_saved_response( $pickup_info ) {
+		return [ 'error' => false, 'error_message' => '' ];
+	}
+
+	protected static function pickup_matches_rate( $pickup, $method, $rate ) {
+		$saved = $pickup['shipping_rate'] ?? '';
+		if ( in_array( $method, [ 'chronopost_relais', 'chronopost_consigne' ], true ) ) {
+			return $saved === $rate;
+		}
+		return 'mondial_relay' !== static::SHIPPING_PROVIDER_ID || false === strpos( $saved, ':' ) || $saved === $rate;
 	}
 
 	public function clear_pickup_point() {
@@ -241,8 +250,7 @@ abstract class abstract_pickup_widget {
 		$countries = $countries_obj->__get( 'countries' );
 
 		$pickup_info = WC()->session->get( static::PICKUP_LOCATION_SESSION_VAR_NAME );
-		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
-			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $method->get_id() ) {
+		if ( ! static::pickup_matches_rate( $pickup_info, $method_id, $method->get_id() ) ) {
 			$pickup_info = [];
 		}
 
@@ -349,8 +357,7 @@ abstract class abstract_pickup_widget {
 			}
 		}
 
-		if ( in_array( $method_id, [ 'chronopost_relais', 'chronopost_consigne' ], true )
-			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $selected_shipping_method_value ) {
+		if ( ! static::pickup_matches_rate( $pickup_info, $method_id, $selected_shipping_method_value ) ) {
 			$has_valid_pickup = false;
 		}
 
@@ -467,8 +474,7 @@ abstract class abstract_pickup_widget {
 			}
 		}
 
-		if ( in_array( $selected_shipping_method_name, [ 'chronopost_relais', 'chronopost_consigne' ], true )
-			&& ( $pickup_info['shipping_rate'] ?? '' ) !== $selected_shipping_method_value ) {
+		if ( ! static::pickup_matches_rate( $pickup_info, $selected_shipping_method_name, $selected_shipping_method_value ) ) {
 			$has_valid_pickup = false;
 		}
 

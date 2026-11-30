@@ -17,6 +17,51 @@ class mondial_relay_pickup_widget extends abstract_pickup_widget {
 	const SHIPPING_PROVIDER_NAME = 'Mondial Relay';
 
 
+	public static function register_hooks() {
+		parent::register_hooks();
+		if ( ! static::is_shipping_method_enabled() ) {
+			return;
+		}
+		add_action( 'wc_ajax_wms_confirm_mondial_relay', [ new static(), 'select_pickup_point' ] );
+		add_action( 'woocommerce_checkout_update_order_review', [ __CLASS__, 'restore_review_pickup' ] );
+		add_action( 'woocommerce_after_checkout_validation', [ __CLASS__, 'restore_checkout_pickup' ], 5 );
+	}
+
+	protected static function pickup_saved_response( $pickup ) {
+		$response = parent::pickup_saved_response( $pickup );
+		if ( ! doing_action( 'wc_ajax_wms_confirm_mondial_relay' ) ) {
+			return $response;
+		}
+		$payload = base64_encode( wp_json_encode( $pickup ) );
+		$action = 'wms_mr_pickup|' . WC()->session->get_customer_id() . '|' . $payload;
+		$response['pickup_receipt'] = $payload . '.' . wp_create_nonce( $action );
+		return $response;
+	}
+
+	public static function restore_review_pickup( $serialized ) {
+		parse_str( $serialized, $fields );
+		$rates = isset( $_POST['shipping_method'] ) ? wc_clean( wp_unslash( $_POST['shipping_method'] ) ) : [];
+		self::restore_receipt( $fields['wms_mr_pickup_receipt'] ?? '', $rates );
+	}
+
+	public static function restore_checkout_pickup( $fields ) {
+		self::restore_receipt( wp_unslash( $_POST['wms_mr_pickup_receipt'] ?? '' ), $fields['shipping_method'] ?? [] );
+	}
+
+	private static function restore_receipt( $receipt, $rates ) {
+		if ( ! is_string( $receipt ) || '' === $receipt || strlen( $receipt ) > 8192 || ! is_array( $rates ) || ! WC()->session ) {
+			return;
+		}
+		$parts = explode( '.', $receipt, 2 );
+		if ( count( $parts ) !== 2 || ! wp_verify_nonce( $parts[1], 'wms_mr_pickup|' . WC()->session->get_customer_id() . '|' . $parts[0] ) ) {
+			return;
+		}
+		$pickup = json_decode( base64_decode( $parts[0], true ), true );
+		if ( is_array( $pickup ) && ( $pickup['shipping_rate'] ?? '' ) === reset( $rates ) ) {
+			WC()->session->set( self::PICKUP_LOCATION_SESSION_VAR_NAME, $pickup );
+		}
+	}
+
 	public static function is_shipping_method_enabled() {
 		return 'yes' === get_option( 'wms_mondial_relay_enable', 'yes' );
 	}

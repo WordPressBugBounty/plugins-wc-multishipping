@@ -121,6 +121,7 @@ class wms_asset_manager {
 
 		$wms_shared_data = [
 			'ajaxurl' => admin_url( 'admin-ajax.php' ),
+			'mondialRelayCheckoutUrl' => \WC_AJAX::get_endpoint( 'wms_confirm_mondial_relay' ),
 			'maps' => [
 				'markers' => [],
 				'instance' => null,
