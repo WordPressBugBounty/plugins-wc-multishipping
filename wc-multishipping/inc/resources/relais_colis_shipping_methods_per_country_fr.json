@@ -1,0 +1,10 @@
+{
+    "RC_FR": {
+        "name": "Zone FR Relais Colis",
+        "countries": {
+            "FR": {
+                "relais_colis_relay": true
+            }
+        }
+    }
+}

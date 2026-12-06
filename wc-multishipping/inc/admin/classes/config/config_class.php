@@ -18,23 +18,14 @@ class config_class
 
     public static function enqueue_config_assets($hook)
     {
-        if ($hook !== 'toplevel_page_wc-multishipping') {
+        $is_onboarding = $hook === 'toplevel_page_wc-multishipping';
+        $is_relais_colis_settings = $hook === 'woocommerce_page_wc-settings' && ( $_GET['tab'] ?? '' ) === 'relais_colis';
+        if ( ! $is_onboarding && ! $is_relais_colis_settings ) {
             return;
         }
 
-        $style_path = WMS_ADMIN . 'assets' . DS . 'css' . DS . 'config-page.min.css';
-        $style_version = is_file($style_path) ? (string) filemtime($style_path) : WMS_VERSION;
-
-        wp_enqueue_style(
-            'wms-config-page',
-            WMS_ADMIN_CSS_URL . 'config-page.min.css',
-            [],
-            $style_version
-        );
-
         $script_path = WMS_ADMIN . 'assets' . DS . 'js' . DS . 'config-page.js';
         $script_version = is_file($script_path) ? (string) filemtime($script_path) : WMS_VERSION;
-        $connection = wms_onboarding::get_connection_view_data();
 
         wp_enqueue_script(
             'wms-config-page',
@@ -44,14 +35,26 @@ class config_class
             true
         );
 
+        $settings_data = [
+            'ajaxurl' => admin_url('admin-ajax.php'),
+            'settings_nonce' => wp_create_nonce(\WCMultiShipping\inc\admin\classes\abstract_classes\abstract_settings::SETTINGS_NONCE_ACTION),
+        ];
+        if ( $is_relais_colis_settings ) {
+            wp_localize_script( 'wms-config-page', 'wmsConfigPage', $settings_data + [ 'relais_colis_settings' => true ] );
+            return;
+        }
+
+        $style_path = WMS_ADMIN . 'assets' . DS . 'css' . DS . 'config-page.min.css';
+        $style_version = is_file($style_path) ? (string) filemtime($style_path) : WMS_VERSION;
+        wp_enqueue_style( 'wms-config-page', WMS_ADMIN_CSS_URL . 'config-page.min.css', [], $style_version );
+        $connection = wms_onboarding::get_connection_view_data();
+
         wp_localize_script(
             'wms-config-page',
             'wmsConfigPage',
-            [
-                'ajaxurl' => admin_url('admin-ajax.php'),
+            $settings_data + [
                 'pro_nonce' => wp_create_nonce('wms_chronopost_pro_nonce'),
                 'mr_credentials_nonce' => wp_create_nonce('wms_mondial_relay_credentials'),
-                'settings_nonce' => wp_create_nonce(\WCMultiShipping\inc\admin\classes\abstract_classes\abstract_settings::SETTINGS_NONCE_ACTION),
                 'pro_portal_uri' => $connection['chronopost']['portal_uri'],
                 'pro_portal_payload' => $connection['chronopost']['portal_payload'],
                 'i18n_connecting' => __('Opening Chronopost Pro…', 'wc-multishipping'),

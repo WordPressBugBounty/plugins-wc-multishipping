@@ -487,6 +487,34 @@ abstract class abstract_order {
 	}
 
 
+	public static function has_recoverable_saved_label( $order, $is_return_order = false ) {
+		return false;
+	}
+
+	public static function can_resume_without_credit( $order, $is_return_order = false ) {
+		if ( empty( $order ) ) {
+			return false;
+		}
+		if ( static::has_recoverable_saved_label( $order, $is_return_order ) ) {
+			return true;
+		}
+		if ( wms_free_label_proxy_client::has_dispatched_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
+			return true;
+		}
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID && ! $is_return_order
+			&& \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::has_open_credit( $order->get_id() ) ) {
+			return true;
+		}
+		return false;
+	}
+
+	private static function label_failure_diagnostics( $properties ) {
+		if ( 'mondial_relay' !== static::SHIPPING_PROVIDER_ID || 'v1' !== ( $properties['api_version'] ?? '' ) ) {
+			return [];
+		}
+		return \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::label_failure_diagnostics();
+	}
+
 	public static function register_parcels_labels( $order, $is_return_order = false ) {
 		if ( empty( $order ) || ! isset( $is_return_order ) )
 			return false;
@@ -515,25 +543,68 @@ abstract class abstract_order {
 			'plan_tier' => wms_is_pro_package() ? 'pro' : 'free',
 			'direction' => $is_return_order ? 'return' : 'outward',
 		];
-		if ( ! wms_is_pro_package() && in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true )
-			&& ! wms_free_label_proxy_client::begin_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
-			wms_enqueue_message( __( 'Unable to prepare this label request. Please try again.', 'wc-multishipping' ), 'error' );
-			return false;
+		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+			$properties += \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::label_telemetry_dimensions( $order, $is_return_order );
 		}
-		if ( ! $parcel_class::register_parcels_from_order( $order, $is_return_order ) ) {
-			$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, [ 'failure_stage' => 'carrier_registration' ] ) );
-			return false;
+		$free_quota_lock = '';
+		if ( ! wms_is_pro_package() && in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true ) ) {
+			$free_quota_lock = ( new wms_free_label_proxy_client() )->acquire_quota_lock();
+			if ( '' === $free_quota_lock ) {
+				wms_enqueue_message( __( 'Une autre génération d’étiquette gratuite est en cours. Réessayez dans un instant. Aucun envoi n’a été créé.', 'wc-multishipping' ), 'warning' );
+				return false;
+			}
+			if ( ( new wms_free_label_proxy_client() )->get_remaining() < 1 && ! static::can_resume_without_credit( $order, $is_return_order ) ) {
+				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
+				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les nouvelles générations n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
+				return false;
+			}
+			$uses_direct_v2 = 'mondial_relay' === static::SHIPPING_PROVIDER_ID && \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
+			if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID && ! $uses_direct_v2 && ! $is_return_order
+				&& class_exists( \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::class )
+				&& \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::has_open_credit( $order->get_id() ) ) {
+				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
+				wms_enqueue_message( __( 'Une étiquette Mondial Relay API V2 gratuite est en cours pour cette commande. Réactivez « Utiliser l’API V2 » et relancez la génération pour la finaliser. Aucun envoi n’a été créé.', 'wc-multishipping' ), 'error' );
+				return false;
+			}
+			if ( ! $uses_direct_v2 && ! wms_free_label_proxy_client::begin_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
+				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
+				wms_enqueue_message( __( 'Unable to prepare this label request. Please try again.', 'wc-multishipping' ), 'error' );
+				return false;
+			}
 		}
-		if ( ! $parcel_class::store_parcel_labels_from_order( $order, $is_return_order ) ) {
-			$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, [ 'failure_stage' => 'label_storage' ] ) );
-			return false;
+		try {
+			if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+				\WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::$last_dispatch_dimensions = null;
+				\WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::$label_failure_context = [];
+			}
+			if ( ! $parcel_class::register_parcels_from_order( $order, $is_return_order ) ) {
+				if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID && is_array( \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::$last_dispatch_dimensions ) ) {
+					$properties = array_merge( $properties, \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::$last_dispatch_dimensions );
+				}
+				$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, self::label_failure_diagnostics( $properties ), [ 'failure_stage' => 'carrier_registration' ] ) );
+				return false;
+			}
+			if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID ) {
+				$saved_dimensions = \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::saved_label_dimensions( wc_get_order( $order->get_id() ), $is_return_order );
+				if ( $saved_dimensions ) {
+					$properties = array_merge( $properties, $saved_dimensions );
+				}
+			}
+			if ( ! $parcel_class::store_parcel_labels_from_order( $order, $is_return_order ) ) {
+				$telemetry::track( 'shipping_label_generation_failed', array_merge( $properties, self::label_failure_diagnostics( $properties ), [ 'failure_stage' => 'label_storage' ] ) );
+				return false;
+			}
+			if ( ! wms_is_pro_package() && in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true ) ) {
+				wms_free_label_proxy_client::complete_operation();
+			}
+		} finally {
+			if ( '' !== $free_quota_lock ) {
+				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
+			}
 		}
 		$telemetry::track( 'shipping_label_generation_completed', $properties );
 
 		if ( ! wms_is_pro_package() ) {
-			if ( in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost' ], true ) ) {
-				wms_free_label_proxy_client::complete_operation();
-			}
 			( new wms_free_label_proxy_client() )->clear_label_pdfs();
 		}
 

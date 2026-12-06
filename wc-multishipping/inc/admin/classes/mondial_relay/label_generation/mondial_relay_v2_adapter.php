@@ -18,7 +18,8 @@ class mondial_relay_v2_adapter implements mondial_relay_label_generator_interfac
 			return $this->error( $exception->getMessage(), 'not_dispatched' );
 		}
 
-		$environment = 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production';
+		$environment = in_array( $context['environment'] ?? null, [ 'sandbox', 'production' ], true ) ? $context['environment']
+			: ( 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production' );
 		$url = 'sandbox' === $environment ? self::SANDBOX_URL : self::PRODUCTION_URL;
 		$response = $this->post( $url, $request );
 		if ( is_wp_error( $response ) ) {

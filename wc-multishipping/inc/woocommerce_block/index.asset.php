@@ -1,1 +1,1 @@
-<?php return array('dependencies' => array('wc-blocks-checkout', 'wc-settings', 'wp-element', 'wp-plugins'), 'version' => '6fdeda88588b25063583');
+<?php return array('dependencies' => array('wc-blocks-checkout', 'wc-settings', 'wp-element', 'wp-plugins'), 'version' => '0df1991d7ed2736bf6d6');

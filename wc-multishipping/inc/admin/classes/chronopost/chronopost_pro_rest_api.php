@@ -120,6 +120,9 @@ class chronopost_pro_rest_api {
 			], 200 );
 		} catch ( \Exception $exception ) {
 			$status = $exception instanceof \Firebase\JWT\ExpiredException ? 401 : 400;
+			if ( 503 === $exception->getCode() ) {
+				$status = 503;
+			}
 
 			return $this->render_exception_response( $exception, $status );
 		}
@@ -350,18 +353,24 @@ class chronopost_pro_rest_api {
 				}
 
 				$model = new chronopost_pro_order_model();
+				$apply = function () use ( $model, $order_id, $params ) {
+					if ( ! empty( $params['comment'] ) ) {
+						$model->add_comment( $order_id, self::sanitize_string( (string) $params['comment'] ) );
+					}
 
-				if ( ! empty( $params['comment'] ) ) {
-					$model->add_comment( $order_id, self::sanitize_string( (string) $params['comment'] ) );
-				}
+					if ( ! empty( $params['status'] ) ) {
+						$status = filter_var( $params['status'], FILTER_VALIDATE_INT );
+						$model->update_state( $order_id, (int) $status );
+					}
 
-				if ( ! empty( $params['status'] ) ) {
-					$status = filter_var( $params['status'], FILTER_VALIDATE_INT );
-					$model->update_state( $order_id, (int) $status );
-				}
-
-				if ( ! empty( $params['tracking'] ) ) {
-					$model->update_tracking( $order_id, self::sanitize_string( (string) $params['tracking'] ) );
+					if ( ! empty( $params['tracking'] ) ) {
+						$model->update_tracking( $order_id, self::sanitize_string( (string) $params['tracking'] ) );
+					}
+				};
+				if ( empty( $params['tracking'] ) ) {
+					$apply();
+				} else {
+					$model->with_order_lock( $order_id, $apply );
 				}
 
 				return true;

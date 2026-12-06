@@ -37,6 +37,11 @@ class mondial_relay_order extends abstract_order
         'mondial_relay_point_relais_lockers',
     ];
 
+    public static function has_recoverable_saved_label($order, $is_return_order = false)
+    {
+        return !$is_return_order && mondial_relay_parcel::has_recoverable_v2_label($order);
+    }
+
     public static function get_integration_helper()
     {
         return new mondial_relay_helper();

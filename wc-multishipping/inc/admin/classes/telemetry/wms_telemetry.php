@@ -39,6 +39,8 @@ class wms_telemetry {
 		'plugin_pro_activated',
 		'shipping_label_generation_completed',
 		'shipping_label_generation_failed',
+		'pickup_checkout_daily',
+		'shipping_label_reconciled',
 	];
 
 	private static $allowed_properties = [
@@ -49,12 +51,39 @@ class wms_telemetry {
 		'configured_carriers_count',
 		'is_pro_known',
 		'gate_location',
+		'remaining_trials',
 		'feature',
 		'plan_tier',
 		'cohort_kind',
 		'previous_plan',
 		'direction',
 		'failure_stage',
+		'provider_error_code',
+		'account_kind',
+		'credentials_verified',
+		'weight_valid',
+		'api_version',
+		'carrier_environment',
+		'measured_day',
+		'eligible_consigne_single',
+		'eligible_relay_single',
+		'eligible_relay_multi',
+		'orders_consigne_single',
+		'orders_consigne_multi',
+		'orders_relay_single',
+		'orders_relay_multi',
+		'chosen_consigne_single',
+		'chosen_relay_single',
+		'chosen_relay_multi',
+		'converted_consigne_single',
+		'converted_relay_single',
+		'converted_relay_multi',
+		'orders_consigne_locker',
+		'orders_consigne_merchant',
+		'orders_relay_locker',
+		'orders_relay_merchant',
+		'coverage',
+		'send_lag_days',
 	];
 
 	public static function register_hooks() {
@@ -63,25 +92,25 @@ class wms_telemetry {
 		self::register_retry_hooks();
 	}
 
-	public static function get_pro_upgrade_url( $gate_location, $feature, $eligible_orders_count = 0 ) {
+	public static function get_pro_upgrade_url( $gate_location, $feature, $eligible_orders_count = 0, $remaining_trials = null ) {
 		return add_query_arg(
-			[
-				'action' => 'wms_pro_upgrade',
-				'gate_location' => sanitize_key( $gate_location ),
-				'feature' => sanitize_key( $feature ),
-				'_wpnonce' => wp_create_nonce( 'wms_pro_upgrade' ),
-			],
+			array_merge(
+				[ 'action' => 'wms_pro_upgrade' ],
+				self::get_pro_gate_properties( $gate_location, $feature, $remaining_trials ),
+				[ '_wpnonce' => wp_create_nonce( 'wms_pro_upgrade' ) ]
+			),
 			admin_url( 'admin-post.php' )
 		);
 	}
 
-	public static function track_pro_gate_view( $gate_location, $feature, $eligible_orders_count = 0 ) {
-		$properties = self::get_pro_gate_properties( $gate_location, $feature );
-		self::track_once(
-			'pro_gate_viewed',
-			implode( '_', [ $properties['gate_location'], $properties['feature'], gmdate( 'Ymd' ) ] ),
-			$properties
-		);
+	public static function track_pro_gate_view( $gate_location, $feature, $eligible_orders_count = 0, $remaining_trials = null ) {
+		$properties = self::get_pro_gate_properties( $gate_location, $feature, $remaining_trials );
+		$dedupe = [ $properties['gate_location'], $properties['feature'] ];
+		if ( isset( $properties['remaining_trials'] ) ) {
+			$dedupe[] = 'r' . $properties['remaining_trials'];
+		}
+		$dedupe[] = gmdate( 'Ymd' );
+		self::track_once( 'pro_gate_viewed', implode( '_', $dedupe ), $properties );
 	}
 
 	public static function handle_pro_upgrade() {
@@ -94,7 +123,9 @@ class wms_telemetry {
 		$gate_location = sanitize_key( wp_unslash( $_GET['gate_location'] ?? '' ) );
 		$feature = sanitize_key( wp_unslash( $_GET['feature'] ?? '' ) );
 
-		self::track( 'pro_gate_clicked', self::get_pro_gate_properties( $gate_location, $feature ) );
+		$remaining_trials = sanitize_key( wp_unslash( $_GET['remaining_trials'] ?? '' ) );
+
+		self::track( 'pro_gate_clicked', self::get_pro_gate_properties( $gate_location, $feature, $remaining_trials ) );
 
 		$destination = add_query_arg(
 			[
@@ -109,11 +140,15 @@ class wms_telemetry {
 		exit;
 	}
 
-	private static function get_pro_gate_properties( $gate_location, $feature ) {
-		return [
+	private static function get_pro_gate_properties( $gate_location, $feature, $remaining_trials = null ) {
+		$properties = [
 			'gate_location' => sanitize_key( $gate_location ),
 			'feature' => sanitize_key( $feature ),
 		];
+		if ( is_numeric( $remaining_trials ) ) {
+			$properties['remaining_trials'] = max( 0, min( 3, (int) $remaining_trials ) );
+		}
+		return $properties;
 	}
 
 	public static function register_retry_hooks() {
@@ -177,6 +212,11 @@ class wms_telemetry {
 		return $install_id;
 	}
 
+	public static function has_tracked( $event, $dedupe_key ) {
+		$seen = get_option( self::OPTION_SEEN_EVENTS, [] );
+		return is_array( $seen ) && isset( $seen[ sanitize_key( $event . '_' . $dedupe_key ) ] );
+	}
+
 	public static function track_once( $event, $dedupe_key, $properties = [] ) {
 		if ( ! self::is_enabled() ) {
 			return;
@@ -238,6 +278,41 @@ class wms_telemetry {
 		if ( ! self::send_payload( $payload ) ) {
 			self::enqueue( $payload, 1 );
 		}
+	}
+
+	public static function send_now( $event, $properties, $event_id, $occurred_at ) {
+		if ( ! self::is_enabled() || ! in_array( $event, self::$allowed_events, true ) ) {
+			return 'rejected';
+		}
+
+		$response = wp_remote_post(
+			self::ENDPOINT,
+			[
+				'body' => wp_json_encode( self::sanitize_payload( [
+					'schema_version' => self::SCHEMA_VERSION,
+					'event_id' => (string) $event_id,
+					'occurred_at' => (string) $occurred_at,
+					'event' => $event,
+					'anonymous_install_id' => self::get_install_id(),
+					'context' => self::get_context(),
+					'properties' => $properties,
+				] ) ),
+				'headers' => [
+					'Content-Type' => 'application/json',
+					'X-WMS-Security-Token' => self::SECURITY_TOKEN,
+				],
+				'timeout' => self::HTTP_TIMEOUT,
+				'sslverify' => true,
+			]
+		);
+		if ( is_wp_error( $response ) ) {
+			return 'failed';
+		}
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code >= 200 && $code < 300 ) {
+			return 'accepted';
+		}
+		return ( $code >= 400 && $code < 500 && ! in_array( $code, [ 408, 429 ], true ) ) ? 'rejected' : 'failed';
 	}
 
 	public static function flush_queue( $limit = self::MAX_RETRY_PER_REQUEST ) {
@@ -346,7 +421,47 @@ class wms_telemetry {
 				continue;
 			}
 
-			if ( 'configured_carriers_count' === $key ) {
+			if ( 'coverage' === $key ) {
+				if ( in_array( $value, [ 'complete', 'over_cap', 'expired' ], true ) ) {
+					$sanitized[ $key ] = $value;
+				}
+				continue;
+			}
+
+			if ( 1 === preg_match( '/^(eligible|chosen|converted|orders)_/', $key ) || 'send_lag_days' === $key ) {
+				$sanitized[ $key ] = max( 0, (int) $value );
+				continue;
+			}
+
+			if ( 'measured_day' === $key ) {
+				if ( is_string( $value ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $value ) ) {
+					$sanitized[ $key ] = $value;
+				}
+				continue;
+			}
+
+			if ( 'provider_error_code' === $key ) {
+				if ( is_string( $value ) && 1 === preg_match( '/^[0-9]{1,3}$/D', $value ) ) {
+					$sanitized[ $key ] = $value;
+				}
+				continue;
+			}
+
+			if ( 'account_kind' === $key ) {
+				if ( in_array( $value, [ 'demo', 'merchant', 'empty' ], true ) ) {
+					$sanitized[ $key ] = $value;
+				}
+				continue;
+			}
+
+			if ( 'credentials_verified' === $key || 'weight_valid' === $key ) {
+				if ( is_bool( $value ) ) {
+					$sanitized[ $key ] = $value;
+				}
+				continue;
+			}
+
+			if ( 'configured_carriers_count' === $key || 'remaining_trials' === $key ) {
 				$sanitized[ $key ] = max( 0, (int) $value );
 				continue;
 			}

@@ -133,6 +133,8 @@ class mondial_relay_pickup_widget extends abstract_pickup_widget {
 			);
 		}
 
+		mondial_relay_api_helper::remember_verified_credentials( $customer_code, $private_key );
+
 		$pickup_points = [];
 
 		foreach ( $result->PointsRelais->PointRelais_Details as $one_pickup ) {

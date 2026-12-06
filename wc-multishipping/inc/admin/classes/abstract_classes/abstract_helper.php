@@ -179,6 +179,9 @@ abstract class abstract_helper {
 		if ( empty( array_key_exists( $shipping_method_name, $order_class::AVAILABLE_SHIPPING_METHODS ) ) )
 			return;
 
+		$style_path = WMS_ADMIN . 'assets' . DS . 'css' . DS . 'order-metabox.min.css';
+		wp_enqueue_style( 'wms-order-metabox', WMS_ADMIN_CSS_URL . 'order-metabox.min.css', [], is_file( $style_path ) ? (string) filemtime( $style_path ) : WMS_VERSION );
+
 		add_meta_box(
 			'wms_meta_box',
 			static::SHIPPING_PROVIDER_DISPLAYED_NAME,
@@ -462,7 +465,7 @@ abstract class abstract_helper {
 			wp_die( __( 'You can not do that', 'wc-multishipping' ), '', [ 'response' => 403 ] );
 		}
 
-		$required_capability = 'chronopost' === static::SHIPPING_PROVIDER_ID ? 'manage_woocommerce' : 'edit_posts';
+		$required_capability = in_array( static::SHIPPING_PROVIDER_ID, [ 'chronopost', 'relais_colis' ], true ) ? 'manage_woocommerce' : 'edit_posts';
 		if ( ! current_user_can( $required_capability ) ) {
 			wp_die( __( 'You are not allowed to delete shipping labels.', 'wc-multishipping' ), '', [ 'response' => 403 ] );
 		}

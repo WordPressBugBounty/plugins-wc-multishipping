@@ -186,7 +186,7 @@ END_SQL;
 		return $owners;
 	}
 
-	private static function authorized_labels( $tracking_numbers, $order_ids = null ) {
+	protected static function authorized_labels( $tracking_numbers, $order_ids = null ) {
 		$labels = [];
 		foreach ( self::get_authorized_label_orders( $tracking_numbers, $order_ids ) as $owner ) {
 			$tracking_number = $owner['tracking_number'];

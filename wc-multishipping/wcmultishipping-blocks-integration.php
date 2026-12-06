@@ -94,6 +94,8 @@ class Wcmultishipping_Blocks_Integration implements IntegrationInterface
             $MR_modal_id = 'wms_pickup_open_modal_mondial_relay';
 
 
+        $relais_colis_modal_id = 'wms_pickup_open_modal_openstreetmap';
+
         $data = array(
             'wcmultishipping-active'    => true,
             'nonce'                     => wp_create_nonce('wms_pickup_selection'),
@@ -102,6 +104,7 @@ class Wcmultishipping_Blocks_Integration implements IntegrationInterface
             'choose-pickup-text'        => __('Choose a pickup point', 'wc-multishipping'),
             'chronopost_modal_id'       => $chronopost_modal_id,
             'mondial_relay_modal_id'    => $MR_modal_id,
+            'relais_colis_modal_id'     => $relais_colis_modal_id,
         );
 
         return $data;

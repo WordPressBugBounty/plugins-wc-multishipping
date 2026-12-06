@@ -10,9 +10,13 @@ use WCMultiShipping\inc\admin\classes\chronopost\chronopost_order;
 use WCMultiShipping\inc\admin\classes\customer\wms_customer_registration;
 use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_shipping_methods;
 use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_order;
+use WCMultiShipping\inc\admin\classes\relais_colis\relais_colis_shipping_methods;
+use WCMultiShipping\inc\admin\classes\relais_colis\relais_colis_order;
+use WCMultiShipping\inc\admin\classes\relais_colis\relais_colis_telemetry;
 use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
 use WCMultiShipping\inc\front\pickup\chronopost\chronopost_pickup_widget;
 use WCMultiShipping\inc\front\pickup\mondial_relay\mondial_relay_pickup_widget;
+use WCMultiShipping\inc\front\pickup\relais_colis\relais_colis_pickup_widget;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -81,7 +85,7 @@ class wms_onboarding {
 			'preview_products' => $preview_products,
 			'preview_product_id' => $preview_product_id,
 			'store_defaults' => $store_defaults,
-			'addresses' => self::get_address_values( $store_defaults ),
+			'addresses' => self::get_address_values( $store_defaults, self::get_selected_carriers( $draft ) ),
 			'connection' => self::get_connection_view_data(),
 			'step_statuses' => $step_statuses,
 			'has_existing_setup' => self::has_existing_setup(),
@@ -139,6 +143,7 @@ class wms_onboarding {
 
 	public static function handle_complete() {
 		self::authorize_post();
+		self::ensure_checkout_page_available();
 
 		$draft = self::get_draft();
 		$preview_product_id = absint( wp_unslash( $_POST['preview_product_id'] ?? 0 ) );
@@ -179,6 +184,7 @@ class wms_onboarding {
 
 	public static function handle_preview_redirect() {
 		self::authorize_post();
+		self::ensure_checkout_page_available();
 
 		$draft = self::get_draft();
 		$preview_products = self::get_preview_product_choices();
@@ -215,6 +221,8 @@ class wms_onboarding {
 		if ( ! isset( $_GET['wms_wizard_preview'] ) || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;
 		}
+
+		self::ensure_checkout_page_available();
 
 		$product_id = absint( wp_unslash( $_GET['product_id'] ?? 0 ) );
 		$zone_id    = absint( wp_unslash( $_GET['zone_id'] ?? 0 ) );
@@ -446,6 +454,12 @@ class wms_onboarding {
 
 	public static function get_service_definitions() {
 		return [
+			'relais_colis_relay' => [
+				'carrier' => 'relais_colis',
+				'title' => __( 'Relais Colis', 'wc-multishipping' ),
+				'description' => __( 'Livraison en point relais en France avec sélection Relais Colis à la commande.', 'wc-multishipping' ),
+				'default_title' => __( 'Relais Colis', 'wc-multishipping' ),
+			],
 			'chronopost_13' => [
 				'carrier' => 'chronopost',
 				'title' => __( 'Chronopost Home 13h', 'wc-multishipping' ),
@@ -566,7 +580,8 @@ class wms_onboarding {
 			'zone' => $zone_id > 0 ? admin_url( 'admin.php?page=wc-settings&tab=shipping&zone_id=' . $zone_id ) : admin_url( 'admin.php?page=wc-settings&tab=shipping' ),
 			'chronopost' => admin_url( 'admin.php?page=wc-settings&tab=chronopost' ),
 			'mondial_relay' => admin_url( 'admin.php?page=wc-settings&tab=mondial_relay' ),
-			'support' => 'https://www.wcmultishipping.com/support/',
+			'relais_colis' => admin_url( 'admin.php?page=wc-settings&tab=relais_colis' ),
+			'support' => 'https://www.wcmultishipping.com/contactez-nous',
 		];
 	}
 
@@ -591,27 +606,52 @@ class wms_onboarding {
 				'account_password' => get_option( 'wms_chronopost_account_password', '' ),
 				'has_saved_password' => '' !== trim( (string) get_option( 'wms_chronopost_account_password', '' ) ),
 			],
+			'relais_colis' => [
+				'has_saved_activation_key' => '' !== trim( (string) get_option( 'wms_relais_colis_activation_key', '' ) ),
+				'has_saved_hash' => '' !== trim( (string) get_option( 'wms_relais_colis_hash', '' ) ),
+				'test_mode' => 'yes' === get_option( 'wms_relais_colis_test_mode', 'no' ),
+			],
 			'mondial_relay' => [
 				'customer_code' => get_option( 'wms_mondial_relay_customer_code', '' ),
 				'has_saved_private_key' => '' !== trim( (string) get_option( 'wms_mondial_relay_private_key', '' ) ),
 				'brand_code' => get_option( 'wms_mondial_relay_brand_code', '' ),
+				'v2_enabled' => \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels(),
+				'v2_customer_id' => get_option( 'wms_mondial_relay_v2_customer_id', '' ),
+				'v2_login' => get_option( 'wms_mondial_relay_v2_login', '' ),
+				'has_saved_v2_password' => '' !== (string) get_option( 'wms_mondial_relay_v2_password', '' ),
+				'v2_environment' => self::get_mondial_relay_v2_environment(),
 			],
 		];
 	}
 
-	public static function get_address_values( $store_defaults ) {
+	public static function get_address_values( $store_defaults, $selected_carriers = [] ) {
+		$relais_colis_only = [ 'relais_colis' ] === array_values( array_unique( $selected_carriers ) );
+		$sender_value = static function ( $suffix, $default, $relais_colis_option = '' ) use ( $relais_colis_only ) {
+			$options = $relais_colis_only ? [] : [ 'wms_chronopost_shipper_' . $suffix, 'wms_mondial_relay_shipper_' . $suffix ];
+			if ( '' !== $relais_colis_option ) {
+				$options[] = $relais_colis_option;
+			}
+			foreach ( $options as $option ) {
+				$value = get_option( $option, '' );
+				if ( '' !== trim( (string) $value ) ) {
+					return $value;
+				}
+			}
+			return $default;
+		};
+
 		return [
-			'wms_sender_name' => get_option( 'wms_chronopost_shipper_name', get_option( 'wms_mondial_relay_shipper_name', $store_defaults['first_name'] ) ),
-			'wms_sender_name_2' => get_option( 'wms_chronopost_shipper_name_2', get_option( 'wms_mondial_relay_shipper_name_2', $store_defaults['last_name'] ) ),
-			'wms_sender_contact_name' => get_option( 'wms_chronopost_shipper_contact_name', $store_defaults['contact_name'] ),
-			'wms_sender_address_1' => get_option( 'wms_chronopost_shipper_address_1', get_option( 'wms_mondial_relay_shipper_address_1', $store_defaults['address_1'] ) ),
-			'wms_sender_address_2' => get_option( 'wms_chronopost_shipper_address_2', get_option( 'wms_mondial_relay_shipper_address_2', $store_defaults['address_2'] ) ),
-			'wms_sender_zip_code' => get_option( 'wms_chronopost_shipper_zip_code', get_option( 'wms_mondial_relay_shipper_zip_code', $store_defaults['zip_code'] ) ),
-			'wms_sender_city' => get_option( 'wms_chronopost_shipper_city', get_option( 'wms_mondial_relay_shipper_city', $store_defaults['city'] ) ),
-			'wms_sender_country' => get_option( 'wms_chronopost_shipper_country', get_option( 'wms_mondial_relay_shipper_country', $store_defaults['country'] ) ),
-			'wms_sender_email' => get_option( 'wms_chronopost_shipper_email', get_option( 'wms_mondial_relay_shipper_email', $store_defaults['email'] ) ),
-			'wms_sender_phone' => get_option( 'wms_chronopost_shipper_phone', get_option( 'wms_mondial_relay_shipper_phone', $store_defaults['phone'] ) ),
-			'wms_sender_mobile_phone' => get_option( 'wms_chronopost_shipper_mobile_phone', get_option( 'wms_mondial_relay_shipper_mobile_phone', $store_defaults['mobile_phone'] ) ),
+			'wms_sender_name' => $sender_value( 'name', $store_defaults['first_name'], 'wms_relais_colis_sender_first_name' ),
+			'wms_sender_name_2' => $sender_value( 'name_2', $store_defaults['last_name'], 'wms_relais_colis_sender_last_name' ),
+			'wms_sender_contact_name' => $relais_colis_only ? $store_defaults['contact_name'] : get_option( 'wms_chronopost_shipper_contact_name', $store_defaults['contact_name'] ),
+			'wms_sender_address_1' => $sender_value( 'address_1', $store_defaults['address_1'] ),
+			'wms_sender_address_2' => $sender_value( 'address_2', $store_defaults['address_2'] ),
+			'wms_sender_zip_code' => $sender_value( 'zip_code', $store_defaults['zip_code'] ),
+			'wms_sender_city' => $sender_value( 'city', $store_defaults['city'] ),
+			'wms_sender_country' => $sender_value( 'country', $store_defaults['country'] ),
+			'wms_sender_email' => $sender_value( 'email', $store_defaults['email'], 'wms_relais_colis_sender_email' ),
+			'wms_sender_phone' => $sender_value( 'phone', $store_defaults['phone'], 'wms_relais_colis_sender_phone' ),
+			'wms_sender_mobile_phone' => $sender_value( 'mobile_phone', $store_defaults['mobile_phone'] ),
 			'wms_chronopost_shipper_civility' => get_option( 'wms_chronopost_shipper_civility', 'E' ),
 			'wms_chronopost_shipper_name' => get_option( 'wms_chronopost_shipper_name', $store_defaults['first_name'] ),
 			'wms_chronopost_shipper_name_2' => get_option( 'wms_chronopost_shipper_name_2', $store_defaults['last_name'] ),
@@ -674,6 +714,10 @@ class wms_onboarding {
 			$eligible_order_count += mondial_relay_order::count_label_eligible_orders();
 		}
 
+		if ( $should_count_eligible_orders && in_array( 'relais_colis', $selected_carriers, true ) ) {
+			$eligible_order_count += relais_colis_order::count_label_eligible_orders();
+		}
+
 		return [
 			'selected_carriers' => $selected_carriers,
 			'configured_count' => $configured_count,
@@ -686,6 +730,22 @@ class wms_onboarding {
 			'eligible_order_count' => max( 0, (int) $eligible_order_count ),
 			'estimated_minutes_saved' => max( 0, (int) $eligible_order_count * 5 ),
 		];
+	}
+
+	private static function ensure_checkout_page_available() {
+		$page_id = wc_get_page_id( 'checkout' );
+		if ( 'publish' === get_post_status( $page_id ) ) {
+			return;
+		}
+
+		$default_url = $page_id > 0 ? get_permalink( $page_id ) : '';
+		$default_url = $default_url ?: get_home_url();
+		if ( set_url_scheme( wc_get_checkout_url(), 'http' ) !== set_url_scheme( $default_url, 'http' ) ) {
+			return;
+		}
+
+		wms_enqueue_message( __( 'La page de commande WooCommerce est indisponible. Publiez-la ou choisissez une page publiée dans WooCommerce > Réglages > Avancé, puis relancez l’aperçu.', 'wc-multishipping' ), 'error' );
+		self::redirect_to_wizard( self::STEP_PREVIEW );
 	}
 
 	private static function authorize_post() {
@@ -722,6 +782,10 @@ class wms_onboarding {
 
 		if ( in_array( 'mondial_relay', $draft['selected_carriers'], true ) && 'yes' !== get_option( 'wms_mondial_relay_enable', 'yes' ) ) {
 			update_option( 'wms_mondial_relay_enable', 'yes' );
+		}
+
+		if ( in_array( 'relais_colis', $draft['selected_carriers'], true ) ) {
+			update_option( 'wms_relais_colis_enable', 'yes' );
 		}
 
 		self::update_last_step( self::STEP_CONNECTION );
@@ -804,6 +868,24 @@ class wms_onboarding {
 			update_option( 'wms_mondial_relay_customer_code', $customer_code );
 			update_option( 'wms_mondial_relay_private_key', $private_key );
 			update_option( 'wms_mondial_relay_brand_code', $brand_code );
+			self::save_mondial_relay_v2_connection();
+		}
+
+		if ( 'relais_colis' === $active_carrier ) {
+			$credentials = [];
+			foreach ( [ 'activation_key', 'hash' ] as $key ) {
+				$option = 'wms_relais_colis_' . $key;
+				$value = sanitize_text_field( wp_unslash( $_POST[ $option ] ?? '' ) );
+				$credentials[ $option ] = '' !== $value ? $value : (string) get_option( $option, '' );
+			}
+			if ( '' === trim( $credentials['wms_relais_colis_activation_key'] ) ) {
+				wms_enqueue_message( __( 'La clé d’activation Relais Colis est nécessaire.', 'wc-multishipping' ), 'error' );
+				self::redirect_to_wizard( self::STEP_CONNECTION, [ 'carrier' => $active_carrier ] );
+			}
+			foreach ( $credentials as $option => $value ) {
+				update_option( $option, $value );
+			}
+			relais_colis_telemetry::configuration_saved();
 		}
 
 		wms_telemetry::track( 'carrier_config_saved', [
@@ -828,7 +910,49 @@ class wms_onboarding {
 		self::redirect_to_wizard( self::STEP_ADDRESSES );
 	}
 
+	private static function save_mondial_relay_v2_connection() {
+		$v2_fields = [
+			'wms_mondial_relay_v2_enabled',
+			'wms_mondial_relay_v2_customer_id',
+			'wms_mondial_relay_v2_login',
+			'wms_mondial_relay_v2_password',
+			'wms_mondial_relay_v2_environment',
+		];
+		if ( empty( array_intersect( $v2_fields, array_keys( $_POST ) ) ) ) {
+			return;
+		}
 
+		if ( array_key_exists( 'wms_mondial_relay_v2_enabled', $_POST ) ) {
+			$enabled = wp_unslash( $_POST['wms_mondial_relay_v2_enabled'] );
+			update_option( 'wms_mondial_relay_v2_enabled', 'yes' === $enabled ? 'yes' : 'no' );
+			if ( 'yes' !== $enabled ) {
+				return;
+			}
+		}
+
+		if ( isset( $_POST['wms_mondial_relay_v2_customer_id'] ) ) {
+			update_option( 'wms_mondial_relay_v2_customer_id', sanitize_text_field( wp_unslash( $_POST['wms_mondial_relay_v2_customer_id'] ) ) );
+		}
+		if ( isset( $_POST['wms_mondial_relay_v2_login'] ) ) {
+			update_option( 'wms_mondial_relay_v2_login', sanitize_text_field( wp_unslash( $_POST['wms_mondial_relay_v2_login'] ) ) );
+		}
+		if ( isset( $_POST['wms_mondial_relay_v2_password'] ) && is_string( $_POST['wms_mondial_relay_v2_password'] ) ) {
+			$password = wp_unslash( $_POST['wms_mondial_relay_v2_password'] );
+			if ( '' !== $password ) {
+				update_option( 'wms_mondial_relay_v2_password', $password, false );
+			}
+		}
+
+		if ( isset( $_POST['wms_mondial_relay_v2_environment'] ) ) {
+			$environment = sanitize_key( wp_unslash( $_POST['wms_mondial_relay_v2_environment'] ) );
+			update_option( 'wms_mondial_relay_v2_environment', in_array( $environment, [ 'production', 'sandbox' ], true ) ? $environment : 'production' );
+		}
+	}
+
+	private static function get_mondial_relay_v2_environment() {
+		$environment = (string) get_option( 'wms_mondial_relay_v2_environment', 'production' );
+		return in_array( $environment, [ 'production', 'sandbox' ], true ) ? $environment : 'production';
+	}
 
 	private static function save_address_step() {
 		$draft = self::get_draft();
@@ -1041,6 +1165,10 @@ class wms_onboarding {
 			}
 		}
 
+		if ( in_array( 'relais_colis', $selected_carriers, true ) && '' === trim( (string) get_option( 'wms_relais_colis_activation_key', '' ) ) ) {
+			return false;
+		}
+
 		return true;
 	}
 
@@ -1059,6 +1187,10 @@ class wms_onboarding {
 
 		if ( '' !== trim( (string) get_option( 'wms_mondial_relay_customer_code', '' ) ) && '' !== trim( (string) get_option( 'wms_mondial_relay_private_key', '' ) ) ) {
 			$carriers[] = 'mondial_relay';
+		}
+
+		if ( '' !== trim( (string) get_option( 'wms_relais_colis_activation_key', '' ) ) ) {
+			$carriers[] = 'relais_colis';
 		}
 
 		return $carriers;
@@ -1101,7 +1233,7 @@ class wms_onboarding {
 	}
 
 	private static function has_any_wms_configured_rate() {
-		foreach ( [ 'chronopost', 'mondial_relay' ] as $carrier ) {
+		foreach ( [ 'chronopost', 'mondial_relay', 'relais_colis' ] as $carrier ) {
 			foreach ( self::get_carrier_shipping_method_ids( $carrier ) as $service_id ) {
 				if ( self::is_service_configured_anywhere( $service_id ) ) {
 					return true;
@@ -1154,6 +1286,8 @@ class wms_onboarding {
 			$loader = [ chronopost_shipping_methods::class, 'load_shipping_methods' ];
 		} elseif ( 'mondial_relay' === $carrier ) {
 			$loader = [ mondial_relay_shipping_methods::class, 'load_shipping_methods' ];
+		} elseif ( 'relais_colis' === $carrier ) {
+			$loader = [ relais_colis_shipping_methods::class, 'load_shipping_methods' ];
 		}
 
 		$ids = [];
@@ -1244,6 +1378,8 @@ class wms_onboarding {
 				'wms_chronopost_shipper_city',
 				'wms_chronopost_customer_name',
 				'wms_chronopost_customer_address_1',
+				'wms_relais_colis_activation_key',
+				'wms_relais_colis_hash',
 				'wms_mondial_relay_customer_code',
 				'wms_mondial_relay_private_key',
 				'wms_mondial_relay_shipper_name',
@@ -1300,7 +1436,7 @@ class wms_onboarding {
 	}
 
 	private static function has_wms_shipping_instances() {
-		foreach ( [ 'chronopost', 'mondial_relay' ] as $carrier ) {
+		foreach ( [ 'chronopost', 'mondial_relay', 'relais_colis' ] as $carrier ) {
 			if ( self::has_carrier_shipping_instances( $carrier ) ) {
 				return true;
 			}
@@ -1318,6 +1454,10 @@ class wms_onboarding {
 
 		if ( self::has_carrier_setup( 'mondial_relay' ) ) {
 			$selected_services[] = 'mondial_relay_point_relais';
+		}
+
+		if ( self::has_carrier_setup( 'relais_colis' ) ) {
+			$selected_services[] = 'relais_colis_relay';
 		}
 
 		return $selected_services;
@@ -1349,6 +1489,10 @@ class wms_onboarding {
 			);
 		}
 
+		if ( 'relais_colis' === $carrier ) {
+			return self::has_carrier_shipping_instances( $carrier ) || self::has_any_option_value( [ 'wms_relais_colis_activation_key', 'wms_relais_colis_hash' ] );
+		}
+
 		return false;
 	}
 
@@ -1374,7 +1518,7 @@ class wms_onboarding {
 
 	private static function get_selected_carriers( $draft ) {
 		$carriers = array_map( 'sanitize_key', (array) $draft['selected_carriers'] );
-		$carriers = array_values( array_intersect( $carriers, [ 'chronopost', 'mondial_relay' ] ) );
+		$carriers = array_values( array_intersect( $carriers, [ 'chronopost', 'mondial_relay', 'relais_colis' ] ) );
 
 		if ( empty( $carriers ) ) {
 			foreach ( self::get_selected_services( $draft ) as $service_id ) {
@@ -1400,6 +1544,10 @@ class wms_onboarding {
 
 		if ( in_array( 'mondial_relay', $selected_carriers, true ) && isset( $services['mondial_relay_point_relais'] ) ) {
 			$service_ids[] = 'mondial_relay_point_relais';
+		}
+
+		if ( in_array( 'relais_colis', $selected_carriers, true ) ) {
+			$service_ids[] = 'relais_colis_relay';
 		}
 
 		return $service_ids;
@@ -1678,6 +1826,8 @@ class wms_onboarding {
 
 		WC()->session->set( chronopost_pickup_widget::PICKUP_LOCATION_SESSION_VAR_NAME, null );
 		WC()->session->set( mondial_relay_pickup_widget::PICKUP_LOCATION_SESSION_VAR_NAME, null );
+		WC()->session->set( relais_colis_pickup_widget::PICKUP_LOCATION_SESSION_VAR_NAME, null );
+		WC()->session->set( 'wms_relais_colis_last_pickup_search', null );
 	}
 
 	private static function prime_preview_shipping_method( $draft, $zone_id ) {
@@ -1734,6 +1884,7 @@ class wms_onboarding {
 			array_intersect(
 				$selected_services,
 				[
+					'relais_colis_relay',
 					'chronopost_relais',
 					'mondial_relay_point_relais',
 					'mondial_relay_lockers',
@@ -1845,6 +1996,15 @@ class wms_onboarding {
 			}
 		}
 
+		if ( in_array( 'relais_colis', $selected_carriers, true ) ) {
+			foreach ( [ 'wms_relais_colis_sender_first_name', 'woocommerce_store_address', 'woocommerce_store_postcode', 'woocommerce_store_city', 'wms_relais_colis_sender_email', 'wms_relais_colis_sender_phone' ] as $field_id ) {
+				if ( '' === trim( (string) get_option( $field_id, '' ) ) ) {
+					$errors[] = __( 'Les coordonnées de l’expéditeur Relais Colis sont incomplètes.', 'wc-multishipping' );
+					break;
+				}
+			}
+		}
+
 		return array_values( array_unique( $errors ) );
 	}
 
@@ -1890,6 +2050,12 @@ class wms_onboarding {
 
 			if ( 'chronopost' === $config['carrier'] ) {
 				update_option( $prefix . '_contact_name', $values['wms_sender_contact_name'] ?? '' );
+			}
+		}
+
+		if ( in_array( 'relais_colis', $selected_carriers, true ) ) {
+			foreach ( [ 'first_name' => 'name', 'last_name' => 'name_2', 'phone' => 'phone', 'email' => 'email' ] as $target => $source ) {
+				update_option( 'wms_relais_colis_sender_' . $target, $values[ 'wms_sender_' . $source ] ?? '' );
 			}
 		}
 

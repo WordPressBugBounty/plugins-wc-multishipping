@@ -2,6 +2,7 @@
 
 namespace WCMultiShipping\inc\admin\classes\chronopost;
 
+use WCMultiShipping\inc\admin\classes\tracking\wms_tracking_notifier;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 class chronopost_pro_order_model {
@@ -107,12 +108,60 @@ class chronopost_pro_order_model {
 	}
 
 	public function update_tracking( $order_id, $tracking_number ) {
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
+		if ( ! wc_get_order( $order_id ) ) {
 			return;
 		}
 
-		$existing = $order->get_meta( '_wms_chronopost_shipment_data', true );
+		list( $order, $already_exists ) = $this->with_order_lock( $order_id, function () use ( $order_id, $tracking_number ) {
+			return $this->save_tracking_number( $order_id, $tracking_number );
+		} );
+		if ( ! $order ) {
+			return;
+		}
+		if ( ! $already_exists ) {
+			wms_tracking_notifier::outward_saved( $order, '_wms_chronopost_shipment_data', 'chronopost', [ $tracking_number ] );
+		}
+
+		$this->mark_order_for_tracking_update( $order_id );
+
+		$order->add_order_note(
+			sprintf(
+				__( 'Chronopost PRO: tracking number %s added.', 'wc-multishipping' ),
+				$tracking_number
+			),
+			false
+		);
+	}
+
+	private static $held_locks = [];
+
+	public function with_order_lock( $order_id, callable $operation ) {
+		global $wpdb;
+
+		$lock = 'wms_cp_pro_' . md5( DB_NAME . ':' . $wpdb->prefix . ':' . $order_id );
+		if ( isset( self::$held_locks[ $lock ] ) ) {
+			return $operation();
+		}
+		if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $lock ) ) ) {
+			throw new \RuntimeException( 'Another Chronopost PRO update is running for this order. Retry later.', 503 );
+		}
+		self::$held_locks[ $lock ] = true;
+		try {
+			return $operation();
+		} finally {
+			unset( self::$held_locks[ $lock ] );
+			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+		}
+	}
+
+	private function save_tracking_number( $order_id, $tracking_number ) {
+		$order = wc_get_order( $order_id );
+		if ( ! $order ) {
+			return [ null, true ];
+		}
+		$order->read_meta_data( true );
+
+		$existing = $order->get_meta( '_wms_chronopost_shipment_data', true, 'edit' );
 
 		if ( empty( $existing ) ) {
 			$existing = [];
@@ -127,33 +176,29 @@ class chronopost_pro_order_model {
 			];
 		}
 
-		$already_exists = false;
-		foreach ( $existing['_wms_outward_parcels']['_wms_parcels'] as &$parcel ) {
-			if ( isset( $parcel['_wms_parcel_skybill_number'] ) && $parcel['_wms_parcel_skybill_number'] === $tracking_number ) {
-				$already_exists = true;
-				break;
-			}
-		}
-		unset( $parcel );
+		$already_exists = in_array( trim( (string) $tracking_number ), wms_tracking_notifier::live_numbers( $existing['_wms_outward_parcels'] ), true );
 
 		if ( ! $already_exists ) {
-			$existing['_wms_outward_parcels']['_wms_parcels'][] = [
-				'_wms_parcel_skybill_number' => $tracking_number,
-			];
+			$is_stored = false;
+			foreach ( $existing['_wms_outward_parcels']['_wms_parcels'] as &$parcel ) {
+				if ( trim( (string) ( $parcel['_wms_parcel_skybill_number'] ?? '' ) ) === trim( (string) $tracking_number ) ) {
+					$parcel['_wms_parcel_pushed'] = true;
+					$is_stored = true;
+				}
+			}
+			unset( $parcel );
+			if ( ! $is_stored ) {
+				$existing['_wms_outward_parcels']['_wms_parcels'][] = [
+					'_wms_parcel_skybill_number' => $tracking_number,
+					'_wms_parcel_pushed' => true,
+				];
+			}
 		}
 
 		$order->update_meta_data( '_wms_chronopost_shipment_data', $existing );
-		$order->save();
+		wms_tracking_notifier::save_order( $order, '_wms_chronopost_shipment_data' );
 
-		$this->mark_order_for_tracking_update( $order_id );
-
-		$order->add_order_note(
-			sprintf(
-				__( 'Chronopost PRO: tracking number %s added.', 'wc-multishipping' ),
-				$tracking_number
-			),
-			false
-		);
+		return [ $order, $already_exists ];
 	}
 
 	public function update_state( $order_id, $state_int ) {

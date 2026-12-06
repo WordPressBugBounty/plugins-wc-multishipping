@@ -1,7 +1,7 @@
 <?php
 
 
-class ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c
+class ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d
 {
     private static $loader;
 
@@ -20,12 +20,12 @@ class ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c
 
         require __DIR__ . '/platform_check.php';
 
-        spl_autoload_register(array('ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c', 'loadClassLoader'), true, true);
+        spl_autoload_register(array('ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d', 'loadClassLoader'), true, true);
         self::$loader = $loader = new \Composer\Autoload\ClassLoader(\dirname(__DIR__));
-        spl_autoload_unregister(array('ComposerAutoloaderInitbc1c69e9dba3f654b10dd63f0ee8b22c', 'loadClassLoader'));
+        spl_autoload_unregister(array('ComposerAutoloaderInitc1838129a0c2f26030dbfde21ff4245d', 'loadClassLoader'));
 
         require __DIR__ . '/autoload_static.php';
-        call_user_func(\Composer\Autoload\ComposerStaticInitbc1c69e9dba3f654b10dd63f0ee8b22c::getInitializer($loader));
+        call_user_func(\Composer\Autoload\ComposerStaticInitc1838129a0c2f26030dbfde21ff4245d::getInitializer($loader));
 
         $loader->register(true);
 

@@ -38,7 +38,7 @@ class mondial_relay_orders_list_table extends wms_orders_list_table {
 			'wms_country' => __( 'Country', 'wc-multishipping' ),
 			'wms_shipping_method' => __( 'Shipping method', 'wc-multishipping' ),
 			'wms_woo_status' => __( 'Order status', 'wc-multishipping' ),
-			'wms_shipping_status' => __( 'Mondial Relay Shipping status (Pro version only)', 'wc-multishipping' ),
+			'wms_shipping_status' => sprintf( __( '%s shipping status (PRO)', 'wc-multishipping' ), static::SHIPPING_PROVIDER_NAME ),
 			'wms_labels' => __( 'Actions', 'wc-multishipping' ),
 		];
 
@@ -54,7 +54,7 @@ END_HTML;
 
 	protected function get_bulk_actions() {
 		$actions = [ 
-			self::BULK_ACTION_GENERATE_OUTWARD => __( 'Créer les étiquettes Mondial Relay', 'wc-multishipping' ),
+			self::BULK_ACTION_GENERATE_OUTWARD => sprintf( __( 'Créer les étiquettes %s', 'wc-multishipping' ), static::SHIPPING_PROVIDER_NAME ),
 			self::BULK_ACTION_DOWNLOAD => __( 'Download labels', 'wc-multishipping' ),
 			self::BULK_ACTION_PRINT => __( 'Print labels', 'wc-multishipping' ),
 			self::BULK_ACTION_DELETE => __( 'Delete labels', 'wc-multishipping' ),

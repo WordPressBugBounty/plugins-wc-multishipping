@@ -3,9 +3,12 @@
 namespace WCMultiShipping\inc\admin\classes\chronopost;
 
 
+use WCMultiShipping\inc\admin\classes\tracking\wms_tracking_notifier;
+use WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client;
 use WCMultiShipping\inc\admin\classes\abstract_classes\abstract_parcel;
 
 class chronopost_parcel extends abstract_parcel {
+	const TEST_ACCOUNT_NUMBER = '19869502';
 	const INWARD_PARCEL_NUMBER_META_KEY = '_wms_inward_parcel_number';
 	const OUTWARD_PARCEL_NUMBER_META_KEY = '_wms_outward_parcel_number';
 
@@ -378,7 +381,15 @@ class chronopost_parcel extends abstract_parcel {
 			return false;
 		}
 
+		$test_account = self::TEST_ACCOUNT_NUMBER === trim( (string) ( $label_class->payload['headerValue']['accountNumber'] ?? '' ) );
+		if ( ! wms_is_pro_package() ) {
+			$test_account = 'sandbox' === wms_free_label_proxy_client::pin_operation_dimension( 'carrier_environment', $test_account ? 'sandbox' : 'unattested', 'sandbox' );
+		}
+
 		$api_result = $api_helper->register_multishipphing_parcels( $label_class->payload );
+		if ( is_object( $api_result ) ) {
+			$api_result->wms_test_account = $test_account;
+		}
 
 		if ( empty( $api_result ) )
 			return false;
@@ -531,6 +542,10 @@ class chronopost_parcel extends abstract_parcel {
 		}
 
 
+		if ( ! $return && ! empty( $api_result->wms_test_account ) ) {
+			$new_shipment_data[ $labels_type ]['_wms_label_test_account'] = true;
+		}
+		$stored_outward = $return ? [] : wms_tracking_notifier::stored_outward( $order->get_id(), '_wms_chronopost_shipment_data' );
 		$old_shipment_data = $order->get_meta( '_wms_chronopost_shipment_data', true );
 		$shipment_data_to_save = ( is_array( $old_shipment_data ) ? array_merge( $old_shipment_data, $new_shipment_data ) : $new_shipment_data );
 
@@ -538,7 +553,14 @@ class chronopost_parcel extends abstract_parcel {
 		if ( ! $return ) {
 			$order->update_meta_data( self::IS_DELIVERED_META_KEY, self::IS_DELIVERED_META_VALUE_FALSE );
 		}
-		$order->save();
+		wms_tracking_notifier::save_order( $order, $return ? '_wms_chronopost_shipment_data' : [ '_wms_chronopost_shipment_data', self::IS_DELIVERED_META_KEY ] );
+		if ( ! $return && empty( $api_result->wms_test_account ) ) {
+			$new_numbers = array_diff(
+				array_map( 'trim', array_map( 'strval', array_column( $new_shipment_data[ $labels_type ]['_wms_parcels'], '_wms_parcel_skybill_number' ) ) ),
+				wms_tracking_notifier::live_numbers( $stored_outward )
+			);
+			wms_tracking_notifier::outward_saved( $order, '_wms_chronopost_shipment_data', 'chronopost', $new_numbers );
+		}
 
 		return true;
 	}

@@ -2,18 +2,31 @@
 namespace WCMultiShipping\inc\admin\classes\free_label_generation;
 
 use WCMultiShipping\inc\admin\classes\telemetry\wms_telemetry;
+use WCMultiShipping\inc\admin\classes\relais_colis\relais_colis_parcel;
 
 class wms_free_label_proxy_client {
 	const API_URL = 'https://www.wcmultishipping.com/api/shipping_labels/generate';
 	const OPTION_REMAINING = 'wms_free_label_generation_available';
 	const DEFAULT_REMAINING = 3;
+	const QUOTA_LOCK_TTL = 300;
 	private static $label_pdfs = [];
 	private static $operation = null;
 
 	public static function begin_operation( $carrier, $order_id, $is_return_order = false ) {
 		$option = self::operation_option( $carrier, $order_id, $is_return_order );
 		$id = str_replace( '-', '', wp_generate_uuid4() );
-		add_option( $option, $id, '', false );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( $option, 'options' );
+		if ( '' === (string) get_option( $option, '' ) ) {
+			wp_cache_delete( $option . '_sent', 'options' );
+			update_option( $option . '_sent', 'unsent:' . $id, false );
+			wp_cache_delete( $option . '_sent', 'options' );
+			if ( 'unsent:' . $id !== (string) get_option( $option . '_sent', '' ) ) {
+				self::$operation = null;
+				return false;
+			}
+			add_option( $option, $id, '', false );
+		}
 		wp_cache_delete( 'notoptions', 'options' );
 		wp_cache_delete( $option, 'options' );
 		$id = (string) get_option( $option, '' );
@@ -30,8 +43,52 @@ class wms_free_label_proxy_client {
 	}
 
 	public static function has_pending_operation( $carrier, $order_id, $is_return_order = false ) {
+		if ( 'relais_colis' === $carrier && ! $is_return_order ) {
+			$order = wc_get_order( $order_id );
+			$shipment = $order ? $order->get_meta( relais_colis_parcel::META ) : [];
+			return ! empty( $shipment['pending'] ) || ! empty( $shipment['_wms_outward_parcels']['_wms_parcels'][0]['_wms_parcel_skybill_number'] );
+		}
 		$id = (string) get_option( self::operation_option( $carrier, $order_id, $is_return_order ), '' );
 		return 1 === preg_match( '/^[a-f0-9]{32}$/', $id );
+	}
+
+	public static function has_dispatched_operation( $carrier, $order_id, $is_return_order = false ) {
+		if ( ! self::has_pending_operation( $carrier, $order_id, $is_return_order ) ) {
+			return false;
+		}
+		if ( 'relais_colis' === $carrier && ! $is_return_order ) {
+			return true;
+		}
+		$option = self::operation_option( $carrier, $order_id, $is_return_order );
+		return 'unsent:' . (string) get_option( $option, '' ) !== (string) get_option( $option . '_sent', '' );
+	}
+
+	public static function pin_operation_dimension( $key, $value, $if_unrecorded = null ) {
+		if ( null === self::$operation ) {
+			return $value;
+		}
+		$name = self::$operation['option'] . '_dim_' . $key;
+		$prefix = self::$operation['id'] . ':';
+		wp_cache_delete( $name, 'options' );
+		wp_cache_delete( self::$operation['option'] . '_sent', 'options' );
+		$stored = (string) get_option( $name, '' );
+		$dispatched = self::$operation['id'] === (string) get_option( self::$operation['option'] . '_sent', '' );
+		if ( $dispatched && 0 === strpos( $stored, $prefix ) ) {
+			return substr( $stored, strlen( $prefix ) );
+		}
+		if ( $dispatched && null !== $if_unrecorded ) {
+			return $if_unrecorded;
+		}
+		update_option( $name, $prefix . $value, false );
+		return $value;
+	}
+
+	private static function mark_dispatched() {
+		$name = self::$operation['option'] . '_sent';
+		update_option( $name, self::$operation['id'], false );
+		wp_cache_delete( $name, 'options' );
+
+		return self::$operation['id'] === (string) get_option( $name, '' );
 	}
 
 	public static function complete_operation() {
@@ -42,16 +99,157 @@ class wms_free_label_proxy_client {
 			wp_cache_delete( $operation['option'], 'options' );
 			wp_cache_delete( 'notoptions', 'options' );
 		}
+		foreach ( [ $operation['id'], 'unsent:' . $operation['id'] ] as $marker ) {
+			if ( $wpdb->delete( $wpdb->options, [ 'option_name' => $operation['option'] . '_sent', 'option_value' => $marker ] ) ) {
+				wp_cache_delete( $operation['option'] . '_sent', 'options' );
+				wp_cache_delete( 'notoptions', 'options' );
+			}
+		}
+		$dimension = $operation['option'] . '_dim_carrier_environment';
+		if ( 0 === strpos( (string) get_option( $dimension, '' ), $operation['id'] . ':' ) ) {
+			delete_option( $dimension );
+		}
 		self::$operation = null;
 	}
 
 	public function get_remaining() {
+		wp_cache_delete( $this->remaining_option_name(), 'options' );
 		$remaining = (int) get_option( $this->remaining_option_name(), self::DEFAULT_REMAINING );
 		return max( 0, min( self::DEFAULT_REMAINING, $remaining ) );
 	}
 
+	public function direct_credit( $operation, $request_key, $result = null, $attempt_id = '', $email = '' ) {
+		$email = sanitize_email( '' !== (string) $email ? (string) $email : (string) get_option( 'wms_customer_email', '' ) );
+		if ( empty( $email ) || ! is_email( $email ) ) {
+			return [ 'status' => 'unavailable', 'message' => __( 'Complete the WcMultiShipping onboarding email before creating a free label.', 'wc-multishipping' ) ];
+		}
+		$response = wp_remote_post(
+			self::API_URL,
+			[
+				'body' => wp_json_encode( [
+					'email' => $email,
+					'carrier' => 'mondial_relay',
+					'operation' => $operation,
+					'label_format' => 'A4',
+					'request_key' => (string) $request_key,
+					'payload' => null === $result ? new \stdClass() : [ 'result' => $result, 'attempt_id' => (string) $attempt_id ],
+				] ),
+				'headers' => [
+					'Content-Type' => 'application/json',
+					'X-WMS-Security-Token' => wms_telemetry::SECURITY_TOKEN,
+				],
+				'timeout' => 20,
+				'sslverify' => true,
+			]
+		);
+		if ( is_wp_error( $response ) ) {
+			return [ 'status' => 'unavailable', 'message' => __( 'Unable to verify your free label quota with WcMultiShipping. No shipment was created; try again later.', 'wc-multishipping' ) ];
+		}
+		$http_code = (int) wp_remote_retrieve_response_code( $response );
+		$decoded = json_decode( wp_remote_retrieve_body( $response ) );
+		if ( is_object( $decoded ) && isset( $decoded->label_generation_available ) ) {
+			$this->set_remaining( $decoded->label_generation_available, $email );
+		}
+		$state = is_object( $decoded ) && is_string( $decoded->generation_status ?? null ) ? $decoded->generation_status : '';
+		$attempt = is_object( $decoded ) && is_string( $decoded->attempt_id ?? null ) && preg_match( '/^[0-9a-f-]{36}$/i', $decoded->attempt_id ) ? $decoded->attempt_id : '';
+		if ( 200 === $http_code && 'reserve_direct' === $operation && in_array( $state, [ 'reserved', 'complete' ], true ) ) {
+			return [ 'status' => $state, 'message' => '', 'attempt_id' => $attempt, 'email' => $email ];
+		}
+		if ( 200 === $http_code && 'finish_direct' === $operation && '' !== $state ) {
+			return [ 'status' => 'settled', 'message' => '' ];
+		}
+		if ( 402 === $http_code ) {
+			return [ 'status' => 'exhausted', 'message' => __( 'Votre quota d’étiquettes gratuites est épuisé. Passez à la version PRO pour continuer à créer vos étiquettes Mondial Relay.', 'wc-multishipping' ) ];
+		}
+		if ( 409 === $http_code ) {
+			return [ 'status' => 'uncertain', 'attempt_id' => 'pending' === $state ? $attempt : '', 'email' => $email, 'message' => __( 'A free label credit for this shipment is pending or uncertain. Check Mondial Relay Connect before trying again to avoid a duplicate shipment.', 'wc-multishipping' ) ];
+		}
+		return [ 'status' => 'unavailable', 'message' => is_object( $decoded ) && ! empty( $decoded->message ) ? sanitize_text_field( $decoded->message )
+			: __( 'Unable to verify your free label quota with WcMultiShipping. No shipment was created; try again later.', 'wc-multishipping' ) ];
+	}
+
+	public function acquire_quota_lock() {
+		global $wpdb;
+		$name = $this->remaining_option_name() . '_quota_lock';
+		$token = time() . ':' . str_replace( '-', '', wp_generate_uuid4() );
+		for ( $attempt = 0; $attempt < 2; $attempt++ ) {
+			$inserted = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $token ) );
+			wp_cache_delete( $name, 'options' );
+			wp_cache_delete( 'notoptions', 'options' );
+			if ( 1 === (int) $inserted ) {
+				return $token;
+			}
+			$current = (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+			if ( 0 === $attempt && (int) strtok( $current, ':' ) < time() - self::QUOTA_LOCK_TTL ) {
+				$wpdb->delete( $wpdb->options, [ 'option_name' => $name, 'option_value' => $current ] );
+				continue;
+			}
+			break;
+		}
+		return '';
+	}
+
+	public function release_quota_lock( $token ) {
+		global $wpdb;
+		$name = $this->remaining_option_name() . '_quota_lock';
+		$wpdb->delete( $wpdb->options, [ 'option_name' => $name, 'option_value' => (string) $token ] );
+		wp_cache_delete( $name, 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+	}
+
 	public function create_label( $carrier, array $payload, $label_format = '' ) {
 		return $this->request( $carrier, $payload, $label_format );
+	}
+
+	public function announce_relais_colis( $path, $parcels, $attempt ) {
+		$email = sanitize_email( (string) get_option( 'wms_customer_email', '' ) );
+		if ( 'api/package/placeAdvertisement' !== $path || ! is_email( $email ) ) {
+			return new \WP_Error( 'rc_registration', __( 'Enregistrez votre boutique dans WcMultiShipping avant de générer une étiquette gratuite.', 'wc-multishipping' ), [ 'uncertain' => false ] );
+		}
+		$quota_lock = $this->acquire_quota_lock();
+		if ( '' === $quota_lock ) {
+			return new \WP_Error( 'rc_quota_busy', __( 'Une autre génération d’étiquette gratuite est en cours. Réessayez dans un instant. Aucun envoi n’a été créé.', 'wc-multishipping' ), [ 'uncertain' => false ] );
+		}
+		try {
+			if ( $this->get_remaining() < 1 ) {
+				return new \WP_Error( 'rc_quota_exhausted', __( 'Vos trois étiquettes gratuites ont été utilisées.', 'wc-multishipping' ), [ 'uncertain' => false ] );
+			}
+			$request_body = [
+				'email' => $email, 'carrier' => 'relais_colis', 'operation' => 'create', 'label_format' => 'A4',
+				'payload' => [ 'test' => 'yes' === get_option( 'wms_relais_colis_test_mode', 'no' ), 'parcels' => $parcels ],
+			];
+			if ( null !== self::$operation && 'relais_colis' === self::$operation['carrier'] ) {
+				$request_body['request_key'] = self::$operation['id'];
+				if ( ! self::mark_dispatched() ) {
+					return new \WP_Error( 'rc_state_unsaved', __( 'Impossible d’enregistrer cette génération sur votre boutique. Aucun envoi n’a été créé ; réessayez.', 'wc-multishipping' ), [ 'uncertain' => false ] );
+				}
+			} else {
+				$request_body['request_key'] = $attempt;
+			}
+			$response = wp_remote_post( self::API_URL, [
+				'timeout' => 35, 'redirection' => 0, 'limit_response_size' => 16384, 'sslverify' => true,
+				'headers' => [ 'Content-Type' => 'application/json', 'X-WMS-Security-Token' => wms_telemetry::SECURITY_TOKEN ],
+				'body' => wp_json_encode( $request_body ),
+			] );
+			$reply = is_wp_error( $response ) ? [] : json_decode( wp_remote_retrieve_body( $response ), true );
+			if ( isset( $reply['label_generation_available'] ) ) $this->set_remaining( $reply['label_generation_available'], $email );
+		} finally {
+			$this->release_quota_lock( $quota_lock );
+		}
+		if ( ! is_wp_error( $response ) && 200 === wp_remote_retrieve_response_code( $response ) && isset( $reply['entry'] ) ) return [ 'entry' => $reply['entry'] ];
+		$messages = [
+			'free_label_quota_exhausted' => __( 'Vos trois étiquettes gratuites ont été utilisées.', 'wc-multishipping' ),
+			'free_customer_not_found' => __( 'Enregistrez votre boutique dans WcMultiShipping.', 'wc-multishipping' ),
+			'rc_credentials' => __( 'Vérifiez les accès Relais Colis dans les réglages.', 'wc-multishipping' ),
+			'rc_invalid_parcel' => __( 'Relais Colis a refusé les données du colis. Vérifiez le relais et les coordonnées.', 'wc-multishipping' ),
+			'rc_credit_restore' => __( 'Colis refusé. Contactez le support WcMultiShipping pour rétablir votre crédit gratuit.', 'wc-multishipping' ),
+			'rc_balance' => __( 'Solde Relais Colis insuffisant. Rechargez votre compte.', 'wc-multishipping' ),
+			'quota_unavailable' => __( 'Quota momentanément indisponible. Réessayez plus tard.', 'wc-multishipping' ),
+			'invalid_request' => __( 'Le service d’étiquettes gratuites ne prend pas en charge cette demande.', 'wc-multishipping' ),
+			'pro_proxy_not_available' => __( 'Installez la version PRO associée à votre compte.', 'wc-multishipping' ),
+		];
+		$code = is_string( $reply['code'] ?? null ) ? $reply['code'] : '';
+		return new \WP_Error( 'rc_free_announcement', $messages[ $code ] ?? __( 'Annonce non confirmée. Vérifiez le colis dans votre espace Relais Colis.', 'wc-multishipping' ), [ 'uncertain' => ! isset( $messages[ $code ] ), 'reason' => isset( $messages[ $code ] ) ? $code : '' ] );
 	}
 
 	public function get_label_pdf( $carrier, $reference ) {
@@ -85,6 +283,9 @@ class wms_free_label_proxy_client {
 		];
 		if ( null !== self::$operation && $carrier === self::$operation['carrier'] ) {
 			$request_body['request_key'] = self::$operation['id'];
+			if ( ! self::mark_dispatched() ) {
+				return new \WP_Error( 'wms_free_label_state_unsaved', __( 'Unable to record this generation in your store. No shipment was created; try again.', 'wc-multishipping' ) );
+			}
 		}
 		$response = wp_remote_post(
 			self::API_URL,

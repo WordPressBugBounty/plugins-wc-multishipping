@@ -9,6 +9,8 @@ class mondial_relay_label extends abstract_label {
 
 	const SHIPPING_PROVIDER_ID = 'mondial_relay';
 
+	public $signing_private_key = null;
+
 	public static function invalidate_sandbox_pdf( $order_id, $tracking_number ) {
 		global $wpdb;
 		return $wpdb->update( $wpdb->prefix . 'wms_labels', [ 'outward_label' => '' ], [ 'order_id' => $order_id, 'shipping_provider' => self::SHIPPING_PROVIDER_ID, 'outward_tracking_number' => $tracking_number ] );
@@ -491,8 +493,9 @@ class mondial_relay_label extends abstract_label {
 
 
 	protected function with_security() {
+		$this->signing_private_key = (string) get_option( 'wms_mondial_relay_private_key', '' );
 		$code = implode( "", $this->payload );
-		$code .= get_option( 'wms_mondial_relay_private_key', '' );
+		$code .= $this->signing_private_key;
 
 		$this->payload["Security"] = strtoupper( md5( $code ) );
 

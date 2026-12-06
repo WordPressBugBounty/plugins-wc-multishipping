@@ -21,9 +21,112 @@ class mondial_relay_api_helper {
 
 	var $error_message = '';
 
-	public static function use_v2_for_labels() {
+	const VERIFIED_CREDENTIALS_OPTION = 'wms_mondial_relay_verified_credentials';
 
-		return false;
+	public static $label_failure_context = [];
+
+	private static function credentials_fingerprint( $enseigne, $private_key ) {
+		$enseigne = (string) $enseigne;
+		if ( '' === trim( $enseigne ) || '' === (string) $private_key ) {
+			return '';
+		}
+		return hash_hmac( 'sha256', $enseigne . "\n" . (string) $private_key, wp_salt( 'auth' ) );
+	}
+
+	public static function remember_verified_credentials( $enseigne, $private_key ) {
+		$fingerprint = self::credentials_fingerprint( $enseigne, $private_key );
+		$known = (array) get_option( self::VERIFIED_CREDENTIALS_OPTION, [] );
+		if ( '' === $fingerprint || in_array( $fingerprint, $known, true ) ) {
+			return;
+		}
+		$known[] = $fingerprint;
+		update_option( self::VERIFIED_CREDENTIALS_OPTION, array_slice( $known, -5 ), false );
+	}
+
+	public static function label_failure_diagnostics() {
+		$context = self::$label_failure_context;
+		$enseigne = (string) ( $context['enseigne'] ?? get_option( 'wms_mondial_relay_customer_code', '' ) );
+		$private_key = (string) ( $context['private_key'] ?? get_option( 'wms_mondial_relay_private_key', '' ) );
+		if ( 'sandbox' === self::v1_environment_for_enseigne( $enseigne ) ) {
+			$account_kind = 'demo';
+		}
+		else {
+			$account_kind = '' !== trim( $enseigne ) && '' !== trim( $private_key ) ? 'merchant' : 'empty';
+		}
+		$fingerprint = self::credentials_fingerprint( $enseigne, $private_key );
+		$diagnostics = [
+			'account_kind' => $account_kind,
+			'credentials_verified' => '' !== $fingerprint
+				&& in_array( $fingerprint, (array) get_option( self::VERIFIED_CREDENTIALS_OPTION, [] ), true ),
+		];
+		$code = (string) ( $context['provider_error_code'] ?? '' );
+		if ( 1 === preg_match( '/^[0-9]{1,3}$/D', $code ) && ! in_array( $code, [ '0', '999' ], true ) ) {
+			$diagnostics['provider_error_code'] = $code;
+		}
+		if ( isset( $context['weight_valid'] ) ) {
+			$diagnostics['weight_valid'] = (bool) $context['weight_valid'];
+		}
+		return $diagnostics;
+	}
+
+	public static function use_v2_for_labels() {
+		return 'yes' === get_option( 'wms_mondial_relay_v2_enabled', 'no' );
+	}
+
+	public static function label_telemetry_dimensions( $order = null, $is_return_order = false ) {
+		if ( $order && ! $is_return_order && is_object( $order ) && method_exists( $order, 'get_meta' ) ) {
+			$shipment = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
+			$outward = is_array( $shipment ) && is_array( $shipment['_wms_outward_parcels'] ?? null ) ? $shipment['_wms_outward_parcels'] : [];
+			$saved_environment = $outward['_wms_label_environment'] ?? '';
+			if ( ! empty( $outward['_wms_reservation_number'] ) && 'v2' === ( $outward['_wms_label_api_version'] ?? '' )
+				&& in_array( $saved_environment, [ 'sandbox', 'production' ], true ) ) {
+				$replacing_sandbox = 'sandbox' === $saved_environment && self::use_v2_for_labels()
+					&& 'production' === get_option( 'wms_mondial_relay_v2_environment', '' );
+				if ( ! $replacing_sandbox ) {
+					return [ 'api_version' => 'v2', 'carrier_environment' => $saved_environment ];
+				}
+			}
+		}
+		if ( self::use_v2_for_labels() ) {
+			return [
+				'api_version' => 'v2',
+				'carrier_environment' => 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production',
+			];
+		}
+		return [
+			'api_version' => 'v1',
+			'carrier_environment' => self::v1_account_environment(),
+		];
+	}
+
+	public static function v1_account_environment() {
+		return self::v1_environment_for_enseigne( get_option( 'wms_mondial_relay_customer_code', '' ) );
+	}
+
+	public static function v1_environment_for_enseigne( $enseigne ) {
+		return 'BDTEST13' === strtoupper( trim( (string) $enseigne ) ) ? 'sandbox' : 'unattested';
+	}
+
+	public static function saved_label_dimensions( $order, $is_return_order = false ) {
+		if ( ! $order || ! is_object( $order ) || ! method_exists( $order, 'get_meta' ) ) {
+			return null;
+		}
+		$shipment = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
+		$saved = is_array( $shipment ) ? ( $shipment[ $is_return_order ? '_wms_inward_parcels' : '_wms_outward_parcels' ] ?? null ) : null;
+		if ( ! is_array( $saved ) || empty( $saved['_wms_reservation_number'] ) ) {
+			return null;
+		}
+		$api = $saved['_wms_label_api_version'] ?? '';
+		if ( 'v2' === $api && in_array( $saved['_wms_label_environment'] ?? '', [ 'sandbox', 'production' ], true ) ) {
+			return [ 'api_version' => 'v2', 'carrier_environment' => $saved['_wms_label_environment'] ];
+		}
+		if ( 'v1' === $api || '' === $api ) {
+			return [
+				'api_version' => 'v1',
+				'carrier_environment' => 'sandbox' === ( $saved['_wms_label_measured_environment'] ?? '' ) ? 'sandbox' : 'unattested',
+			];
+		}
+		return null;
 	}
 
 	public static function get_label_format() {
@@ -167,16 +270,37 @@ class mondial_relay_api_helper {
 		}
 	}
 
+	public static $last_dispatch_dimensions = null;
+	public static $last_dispatch_unverified = false;
+
 	public function register_parcels( $params, $context = [] ) {
 		$generator = mondial_relay_label_generator_factory::create();
-		return $generator->register_parcels( $params, $context );
+		$is_v2 = $generator instanceof label_generation\mondial_relay_v2_adapter;
+		$environment = $is_v2
+			? ( 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production' )
+			: self::v1_environment_for_enseigne( is_array( $params ) && isset( $params['Enseigne'] ) ? $params['Enseigne'] : get_option( 'wms_mondial_relay_customer_code', '' ) );
+		self::$last_dispatch_unverified = false;
+		if ( ! $is_v2 && ! wms_is_pro_package() ) {
+			$pinned = wms_free_label_proxy_client::pin_operation_dimension( 'carrier_environment', $environment, 'unrecorded' );
+			self::$last_dispatch_unverified = 'unrecorded' === $pinned;
+			$environment = self::$last_dispatch_unverified ? $environment : $pinned;
+		}
+		$result = $generator->register_parcels( $params, $context );
+		if ( $is_v2 && is_object( $result ) && in_array( $result->wms_v2_environment ?? '', [ 'sandbox', 'production' ], true ) ) {
+			$environment = $result->wms_v2_environment;
+		}
+		self::$last_dispatch_dimensions = [ 'api_version' => $is_v2 ? 'v2' : 'v1', 'carrier_environment' => $environment ];
+		return $result;
 	}
 
 	public function get_labels_from_api( $label_URL, $expedition_number = '', $api_version = 'v1' ) {
+		if ( 'v2' === $api_version ) {
+			return label_generation\mondial_relay_v2_adapter::download_label( $label_URL );
+		}
+
 		if ( ! wms_is_pro_package() ) {
 			return ( new wms_free_label_proxy_client() )->get_label_pdf( 'mondial_relay', $expedition_number );
 		}
-
 
 		$formatted_label_url = $label_URL;
 		if ( ! empty( $expedition_number ) ) {
@@ -203,30 +327,48 @@ class mondial_relay_api_helper {
 	}
 
 
-	public function get_label_error_message( $error_code, $provider_message = '', $validated_weight = null ) {
+	public function get_label_error_message( $error_code, $provider_message = '', $validated_weight = null, $sent_enseigne = '' ) {
 		$error_code = is_int( $error_code ) || is_string( $error_code ) ? (string) $error_code : '999';
 		$provider_message = is_string( $provider_message ) ? $provider_message : '';
 
 		if ( in_array( $error_code, [ '20', '92' ], true ) ) {
 			$message = esc_html( __( 'Mondial Relay n’a pas pu créer l’étiquette.', 'wc-multishipping' ) );
-			if ( '20' === $error_code ) {
+			$prepaid_url = 'https://www.mondialrelay.fr/mon-profil-mondial-relay/compte-prepaye/';
+			$is_demo_account = 'sandbox' === self::v1_environment_for_enseigne( $sent_enseigne );
+			if ( $is_demo_account ) {
+				$message .= '<br/><strong>' . esc_html( __( 'L’enseigne utilisée, BDTEST13, est le compte de démonstration public de Mondial Relay : il ne permet pas d’expédier vos colis.', 'wc-multishipping' ) ) . '</strong>';
+				$message .= '<br/>' . esc_html( __( '1. Dans les réglages Mondial Relay du module, remplacez le code enseigne, la clé privée et le code marque par ceux de votre propre contrat professionnel.', 'wc-multishipping' ) );
+				$message .= '<br/>' . esc_html( __( '2. Enregistrez, revenez sur la commande et relancez la création de l’étiquette.', 'wc-multishipping' ) );
+			}
+			elseif ( '20' === $error_code ) {
+				$message .= '<br/><strong>' . esc_html( __( 'Vous utilisez un compte prépayé ? Vérifiez d’abord son solde : ce refus peut aussi se produire lorsque les crédits du compte prépayé sont insuffisants.', 'wc-multishipping' ) ) . '</strong>';
+				$message .= '<br/>' . sprintf(
+					esc_html( __( '1. %s et connectez-vous avec votre compte professionnel.', 'wc-multishipping' ) ),
+					'<a href="' . $prepaid_url . '" target="_blank" rel="noopener noreferrer">' . esc_html( __( 'Ouvrez votre compte prépayé Mondial Relay', 'wc-multishipping' ) ) . '</a>'
+				);
+				$message .= '<br/>' . esc_html( __( '2. Créditez-le d’un montant couvrant au moins le prix de cet envoi.', 'wc-multishipping' ) );
+				$message .= '<br/>' . esc_html( __( '3. Revenez sur la commande et relancez la création de l’étiquette.', 'wc-multishipping' ) );
 				if ( is_int( $validated_weight ) && $validated_weight >= 15 && $validated_weight <= 9999999 ) {
 					$message .= '<br/>' . esc_html( sprintf( __( 'Le poids envoyé (%s g, emballage compris) a passé les contrôles de poids du module.', 'wc-multishipping' ), $validated_weight ) );
 				}
 				else {
 					$message .= '<br/>' . esc_html( __( 'Vérifiez le poids du colis, emballage compris, et l’unité de poids WooCommerce.', 'wc-multishipping' ) );
 				}
-				$message .= '<br/>' . esc_html( __( 'Ce refus peut aussi se produire lorsque les crédits du compte prépayé sont insuffisants.', 'wc-multishipping' ) );
 			}
 			else {
 				$message .= '<br/>' . esc_html( __( 'Ce refus peut être lié à un solde prépayé insuffisant ou à une incohérence entre le pays du destinataire et celui du Point Relais.', 'wc-multishipping' ) );
+				$message .= '<br/>' . sprintf(
+					esc_html( __( 'Vous utilisez un compte prépayé ? %s, rechargez-le si nécessaire, puis relancez la création de l’étiquette.', 'wc-multishipping' ) ),
+					'<a href="' . $prepaid_url . '" target="_blank" rel="noopener noreferrer">' . esc_html( __( 'Vérifiez votre solde Mondial Relay', 'wc-multishipping' ) ) . '</a>'
+				);
 			}
 
-			$message .= '<br/>' . sprintf(
-				esc_html( __( 'Vous utilisez un compte prépayé ? %s, rechargez-le si nécessaire, puis relancez la création de l’étiquette.', 'wc-multishipping' ) ),
-				'<a href="https://www.mondialrelay.fr/mon-profil-mondial-relay/compte-prepaye/" target="_blank" rel="noopener noreferrer">' . esc_html( __( 'Vérifiez votre solde Mondial Relay', 'wc-multishipping' ) ) . '</a>'
-			);
-			$message .= '<br/>' . esc_html( sprintf( __( 'Si votre solde est suffisant ou si vous payez sur facture, contactez Mondial Relay avec le code %s et le poids du colis pour vérifier les conditions de votre contrat.', 'wc-multishipping' ), $error_code ) );
+			if ( ! $is_demo_account ) {
+				$message .= '<br/>' . esc_html( sprintf( __( 'Si votre solde est suffisant ou si vous payez sur facture, contactez Mondial Relay avec le code %s et le poids du colis pour vérifier les conditions de votre contrat.', 'wc-multishipping' ), $error_code ) );
+			}
+			if ( '20' === $error_code && ! wms_is_pro_package() ) {
+				$message .= '<br/>' . esc_html( __( 'Ce refus n’a décompté aucune étiquette gratuite.', 'wc-multishipping' ) );
+			}
 			$message .= '<br/>' . esc_html( sprintf( __( 'Réponse Mondial Relay : %1$s (STAT %2$s)', 'wc-multishipping' ), $this->get_error_message( $error_code ), $error_code ) );
 			if ( '' !== $provider_message ) {
 				$message .= ' — ' . esc_html( $provider_message );

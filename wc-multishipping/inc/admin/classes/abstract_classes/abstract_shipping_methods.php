@@ -31,10 +31,12 @@ abstract class abstract_shipping_methods {
 	public static function get_all_countries_capabilities_info() {
 		$chronopost_capabilities = json_decode( file_get_contents( WMS_INCLUDES . 'resources' . DS . 'chronopost_shipping_methods_per_country_fr.json' ), true );
 		$mondial_relay_capabilities = json_decode( file_get_contents( WMS_INCLUDES . 'resources' . DS . 'mondial_relay_shipping_methods_per_country_fr.json' ), true );
+		$relais_colis_capabilities = json_decode( file_get_contents( WMS_INCLUDES . 'resources' . DS . 'relais_colis_shipping_methods_per_country_fr.json' ), true );
 
 		return array_merge_recursive(
 			$chronopost_capabilities,
-			$mondial_relay_capabilities
+			$mondial_relay_capabilities,
+			$relais_colis_capabilities
 		);
 	}
 
@@ -43,11 +45,12 @@ abstract class abstract_shipping_methods {
 			return [];
 
 
+		$country_capabilities = [];
 		foreach ( self::get_all_countries_capabilities_info() as $zone_id => $one_zone ) {
 
 			foreach ( $one_zone['countries'] as $country_ref => $one_country_capabilities ) {
 				$country_capabilities[ $country_ref ] = array_merge(
-					[ 'zone' => $zone_id ],
+					$country_capabilities[ $country_ref ] ?? [ 'zone' => $zone_id ],
 					$one_country_capabilities
 				);
 			}

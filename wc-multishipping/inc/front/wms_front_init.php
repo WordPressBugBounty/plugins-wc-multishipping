@@ -4,9 +4,12 @@ namespace WCMultiShipping\inc\front;
 
 use WCMultiShipping\inc\front\pickup\chronopost\chronopost_pickup_widget;
 use WCMultiShipping\inc\front\pickup\mondial_relay\mondial_relay_pickup_widget;
+use WCMultiShipping\inc\front\pickup\relais_colis\relais_colis_pickup_widget;
 
 use WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_helper;
+use WCMultiShipping\inc\admin\classes\relais_colis\relais_colis_helper;
 use WCMultiShipping\inc\admin\classes\chronopost\chronopost_helper;
+use WCMultiShipping\inc\admin\classes\chronopost\chronopost_checkout_telemetry;
 
 use WCMultiShipping\inc\admin\classes\config\config_class;
 use WCMultiShipping\inc\admin\classes\config\wms_onboarding;
@@ -16,14 +19,21 @@ defined( 'ABSPATH' ) || die( 'Restricted Access' );
 class wms_front_init {
 	public function __construct() {
 		chronopost_pickup_widget::register_hooks();
+		if ( chronopost_pickup_widget::is_shipping_method_enabled() ) {
+			chronopost_checkout_telemetry::register_front_hooks();
+		}
+		chronopost_checkout_telemetry::register_cleanup_hook();
 		mondial_relay_pickup_widget::register_hooks();
+		relais_colis_pickup_widget::register_hooks();
 
 		$chronopost_helper = new chronopost_helper();
 		$mondial_relay_helper = new mondial_relay_helper();
+		$relais_colis_helper = new relais_colis_helper();
 		
-		add_action( 'woocommerce_order_status_changed', function( $order_id, $status_from, $status_to, $order ) use ( $chronopost_helper, $mondial_relay_helper ) {
+		add_action( 'woocommerce_order_status_changed', function( $order_id, $status_from, $status_to, $order ) use ( $chronopost_helper, $mondial_relay_helper, $relais_colis_helper ) {
 			$chronopost_helper->do_order_status_changed_actions( $order_id, $status_from, $status_to, $order );
 			$mondial_relay_helper->do_order_status_changed_actions( $order_id, $status_from, $status_to, $order );
+			$relais_colis_helper->do_order_status_changed_actions( $order_id, $status_from, $status_to, $order );
 		}, 10, 4 );
 
 		add_action( 'update_wms_statuses', function () {
@@ -52,6 +62,9 @@ class wms_front_init {
 
 		$mondial_relay_helper_instance = new mondial_relay_helper();
 		$emails = $mondial_relay_helper_instance->generate_woocommerce_email( $emails );
+
+		$relais_colis_helper_instance = new relais_colis_helper();
+		$emails = $relais_colis_helper_instance->generate_woocommerce_email( $emails );
 
 		return $emails;
 	}
