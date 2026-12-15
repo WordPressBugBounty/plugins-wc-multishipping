@@ -530,7 +530,8 @@ class mondial_relay_settings extends abstract_settings {
 
 	public static function update_settings() {
 		$v2_password = isset( $_POST['wms_mondial_relay_v2_password'] ) && is_string( $_POST['wms_mondial_relay_v2_password'] )
-			? wp_unslash( $_POST['wms_mondial_relay_v2_password'] ) : '';
+			? filter_var( wp_unslash( $_POST['wms_mondial_relay_v2_password'] ), FILTER_UNSAFE_RAW ) : '';
+		$v2_password = is_string( $v2_password ) ? $v2_password : '';
 		if ( '' === $v2_password ) {
 			$v2_password = (string) get_option( 'wms_mondial_relay_v2_password', '' );
 		}
@@ -565,7 +566,7 @@ class mondial_relay_settings extends abstract_settings {
 		$only_v2 = isset( $_POST['check_api'] ) && 'v2' === $_POST['check_api'];
 		$only_v1 = isset( $_POST['check_api'] ) && 'v1' === $_POST['check_api'];
 		$check_v2 = ! $only_v1 && ( $only_v2 || ( isset( $_POST['check_v2'] ) && '1' === $_POST['check_v2'] ) );
-		if ( $check_v2 && ! wp_verify_nonce( isset( $_POST['credentials_nonce'] ) && is_string( $_POST['credentials_nonce'] ) ? wp_unslash( $_POST['credentials_nonce'] ) : '', 'wms_mondial_relay_credentials' ) ) {
+		if ( $check_v2 && ! wp_verify_nonce( isset( $_POST['credentials_nonce'] ) && is_string( $_POST['credentials_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['credentials_nonce'] ) ) : '', 'wms_mondial_relay_credentials' ) ) {
 			wp_send_json( [ 'message' => __( 'This page has expired. Reload it before verifying your credentials.', 'wc-multishipping' ), 'error' => true ], 403 );
 		}
 		$private_key = wms_get_var( 'cmd', 'private_key', '' );
@@ -579,7 +580,12 @@ class mondial_relay_settings extends abstract_settings {
 			$credentials = [];
 			foreach ( [ 'customer_id', 'login', 'password' ] as $key ) {
 				$post_key = 'v2_' . $key;
-				$credentials[ $key ] = isset( $_POST[ $post_key ] ) && is_string( $_POST[ $post_key ] ) ? wp_unslash( $_POST[ $post_key ] ) : '';
+				if ( 'password' === $key ) {
+					$posted_value = isset( $_POST[ $post_key ] ) && is_string( $_POST[ $post_key ] ) ? filter_var( wp_unslash( $_POST[ $post_key ] ), FILTER_UNSAFE_RAW ) : '';
+				} else {
+					$posted_value = isset( $_POST[ $post_key ] ) && is_string( $_POST[ $post_key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $post_key ] ) ) : '';
+				}
+				$credentials[ $key ] = is_string( $posted_value ) ? $posted_value : '';
 			}
 			if ( '' === $credentials['password'] && '1' === wms_get_var( 'cmd', 'use_saved_v2_secret', '' ) ) {
 				$credentials['password'] = (string) get_option( 'wms_mondial_relay_v2_password', '' );

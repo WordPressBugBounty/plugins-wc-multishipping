@@ -1,164 +1,123 @@
 === WCMultiShipping — Mondial Relay, InPost, Chronopost & Relais Colis for WooCommerce ===
 Contributors: woomultishipping
-Donate link:
-Tags: WooCommerce, Mondial Relay, Chronopost, Relais Colis
-Requires at least: 4.7
+Tags: WooCommerce, Mondial Relay, Chronopost, Relais Colis, point relais
+Requires at least: 5.0
 Tested up to: 7.1
-Stable tag: 3.1.1
-Requires PHP: 5.7
+Stable tag: 3.1.2
+Requires PHP: 7.4
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
-Add Mondial Relay, InPost, Chronopost, Chronofresh & Relais Colis to WooCommerce
-Create your labels and send your shipments easily.
+Connect your own Mondial Relay, InPost, Chronopost & Relais Colis contracts to WooCommerce. Pickup point map & shipping labels, zero commission.
 
 == Description ==
 
-WcMultiShipping is a plugin that integrates Mondial Relay, Chronopost and Relais Colis shipping services into WooCommerce, streamlining your shipping process, automating label generation, and allowing customers to choose their preferred delivery method during checkout.
+WcMultiShipping connects your own **Mondial Relay (InPost), Chronopost and Relais Colis** contracts to WooCommerce. Shoppers pick a relay point, a locker or home delivery on a map at checkout. You print labels and follow parcels from the WooCommerce order, at your own carrier rates, with no commission per parcel.
 
-### Key Features:
+### Features
 
-- **Seamless Mondial Relay Integration**: Effortlessly add Mondial Relay shipping methods to your WooCommerce store, allowing customers to select pickup points or home delivery options during checkout.
-- **Automatic Label Generation**: Generate shipping labels automatically for Mondial Relay, Chronopost and Relais Colis orders directly from your WooCommerce admin panel, reducing the time spent on manual tasks (Pro version).
-- **Flexible Shipping Rates**: Customize shipping costs based on cart total, order weight, or specific shipping zones, ensuring that your customers always get the best rates.
-- **Advanced Configuration Options**: Access detailed settings for each shipping method, including default insurance amounts, preparation times, and handling fees.
-- **Google Maps Integration**: Display Mondial Relay pickup points using Google Maps during checkout, giving your customers a clear and easy way to select their preferred location.
+- **Your contracts, your rates**: you pay the carrier directly. No broker, no markup per label.
+- **Pickup map at checkout**: Mondial Relay Point Relais and Lockers, Chronopost relay points and lockers, Relais Colis relay points. Works with the classic and block checkout.
+- **Labels from the order screen**: generate, download and reprint labels without leaving WooCommerce.
+- **Your shipping rates**: by order weight or cart total, per shipping class and shipping zone, with a free shipping threshold.
+- **Three carriers, one plugin**: enable one, two or all three carriers from the same settings.
 
-### Why Choose WcMultiShipping?
+### Free and Pro
 
-- **Enhanced Customer Experience**: Offering multiple delivery options, including the widely recognized Mondial Relay service, improves customer satisfaction and increases conversion rates.
-- **Time-Saving Automation**: With automatic label generation and seamless integration into WooCommerce, you can focus on growing your business while we handle the logistics.
-- **Optimized for WooCommerce**: WcMultiShipping is built to work flawlessly with WooCommerce, ensuring a smooth experience for both store owners and customers.
+- **Free**: pickup maps, shipping rates, and 3 trial labels to test label generation (one-time, shared across the three carriers).
+- **Pro**: unlimited labels sent directly to the carrier, bulk printing from the order list, automatic labels when an order reaches a chosen status, and automatic parcel tracking.
 
-### Available Mondial Relay Shipping Methods:
+Compare both editions on the [pricing page](https://www.wcmultishipping.com/tarifs).
 
-- **Mondial Relay - Point Relais**: Customers can choose to have their orders delivered to a nearby pickup point.
-- **Mondial Relay - Lockers**: Customers can choose a Mondial Relay locker.
-- **Mondial Relay - Point Relais + Lockers**: Customers can choose either a pickup point or a locker from one shipping method.
-- **Mondial Relay - Colis Drive**: Perfect for customers who prefer to pick up their orders from a drive-through location.
-- **Mondial Relay - Home Delivery (1 or 2 Deliverers)**: Offers the convenience of home delivery with the option for one or two deliverers, ideal for heavier packages.
-- **Mondial Relay - Home Delivery < 30kg**: Specialized for packages weighing under 30kg, ensuring fast and efficient delivery.
+### Shipping methods
 
-For a detailed guide on configuring Mondial Relay with WooCommerce, visit our comprehensive setup page: [Mondial Relay WooCommerce Setup](https://www.wcmultishipping.com/mondial-relay-woocommerce)
+**Mondial Relay**: Point Relais, Lockers, Point Relais + Lockers, Colis Drive, Home delivery with 1 or 2 deliverers, Home delivery under 30 kg. [Mondial Relay setup guide](https://www.wcmultishipping.com/mondial-relay-woocommerce)
 
-### Available Chronopost Shipping Methods:
+**Chronopost**: Chronopost 10, 13, 18, Classic, Express, Same Day, Chrono Relais, Consigne, Chrono Relais Europe, Relais DOM (French overseas departments), 2Shop and 2Shop Europe, 13 Instance Agence (B2B), and the Chronofresh range (Fresh, Freeze, Ambient). [Chronopost setup guide](https://www.wcmultishipping.com/plugin-chronopost-woocommerce)
 
-- **Chronopost 10**: Guaranteed delivery by 10 AM the next day.
-- **Chronopost 13**: Delivery by 1 PM the next day.
-- **Chronopost 18**: End of day delivery option.
-- **Chronopost Classic**: Standard delivery with no time commitment.
-- **Chronopost Express**: Fast, reliable express delivery service.
-- **Chronopost Relais**: Convenient delivery to local pickup points.
-- **Chronopost Relais Domicile**: Combined service of home delivery and pickup point options.
-- **Chronopost Relais Europe**: Cross-border delivery within Europe.
-- **Chronopost Same Day**: Urgent same-day delivery service.
+**Relais Colis**: Relais Colis relay point in France, one parcel per order up to 20 kg. [Relais Colis setup guide](https://www.wcmultishipping.com/relais-colis-woocommerce)
 
-For step-by-step instructions on setting up Chronopost, please visit: [Chronopost WooCommerce Setup](https://www.wcmultishipping.com/plugin-chronopost-woocommerce/)
+### External services
 
-### Available Relais Colis Shipping Methods:
+#### Mondial Relay
+Pickup point search, labels and tracking. Sends the parcel weight, the recipient's name, address, email and phone, the pickup point and your Mondial Relay credentials. The Mondial Relay map loads its widget in the shopper's browser.
 
-- **Relais Colis - Point Relais**: Customers choose a Relais Colis relay point in France during checkout (one parcel per order, up to 20 kg). Labels, shipment recovery and tracking are available in Free and Pro.
+[Terms](https://www.mondialrelay.fr/conditions-generales-dutilisation/) · [Privacy](https://www.mondialrelay.fr/politique-de-confidentialite/)
 
-### External Services
+#### Chronopost
+Pickup point search, labels and tracking. Sends the parcel weight and dimensions, sender and recipient names, addresses, emails and phones, the service, the pickup point and your Chronopost credentials.
 
-This plugin connects to external third-party services to provide shipping functionality. Below is a detailed description of each service, what data is transmitted, and when:
+[Terms](https://www.chronopost.fr/fr/conditions-generales) · [Privacy](https://www.chronopost.fr/fr/donnees-personnelles)
 
-**1. Mondial Relay API**
-- **Purpose**: Calculate shipping rates, retrieve pickup points, and generate shipping labels for Mondial Relay deliveries.
-- **Data sent**: Order details (weight, dimensions, destination address), customer information (name, address, phone), and pickup point selection.
-- **When**: When customers select Mondial Relay shipping methods during checkout, and when store administrators generate shipping labels.
-- **Service provider**: Mondial Relay
-- **Terms of service**: https://www.mondialrelay.fr/conditions-generales-dutilisation/
-- **Privacy policy**: https://www.mondialrelay.fr/politique-de-confidentialite/
+#### Relais Colis
+Relay point search, labels and tracking. Sends the search coordinates, sender and recipient names, addresses, emails and phones, the parcel weight, the relay point, the parcel number and your Relais Colis credentials.
 
-**2. Chronopost API**
-- **Purpose**: Calculate shipping rates, retrieve pickup points, and generate shipping labels for Chronopost deliveries.
-- **Data sent**: Order details (weight, dimensions, destination address), customer information (name, address, phone), and service type selection.
-- **When**: When customers select Chronopost shipping methods during checkout, and when store administrators generate shipping labels.
-- **Service provider**: Chronopost (DPDgroup)
-- **Terms of service**: https://www.chronopost.fr/fr/conditions-generales
-- **Privacy policy**: https://www.chronopost.fr/fr/donnees-personnelles
+[Terms](https://relaiscolis.com/page/conditions-generales-de-ventes) · [Privacy](https://relaiscolis.com/page/donnees-personnelles)
 
-**3. Relais Colis API**
-- **Purpose**: Retrieve relay points, generate shipping labels and follow Relais Colis deliveries.
-- **Data sent**: Relay search coordinates; for labels, sender and recipient names, addresses, email addresses and phone numbers, parcel weight, the selected relay point and the carrier account credentials; for tracking, the parcel number.
-- **When**: When customers search for a Relais Colis relay point during checkout, when store administrators generate or recover labels (PRO sends them directly; the free edition sends them through the WCMultiShipping service below), and when tracking is updated.
-- **Service provider**: Relais Colis
-- **Terms of service**: https://relaiscolis.com/page/conditions-generales-de-ventes
-- **Privacy policy**: https://relaiscolis.com/page/donnees-personnelles
+#### Geocoding (Relais Colis search)
+Sends the postcode, city and country of the search to the IGN Géoplateforme (France) or OpenStreetMap Nominatim (other countries).
 
-**4. French public geocoding service (Géoplateforme, data.geopf.fr)**
-- **Purpose**: Convert the postcode and city entered for a Relais Colis relay search into coordinates.
-- **Data sent**: The postcode and city of the relay search.
-- **When**: When customers search for a Relais Colis relay point during checkout.
-- **Service provider**: IGN (Institut national de l'information géographique et forestière)
-- **Terms of service**: https://cartes.gouv.fr/cgu/
+[Géoplateforme terms](https://cartes.gouv.fr/cgu/) · [Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/)
 
-**5. WCMultiShipping Service (wcmultishipping.com)**
-- **Purpose**: Plugin registration and license validation; free-trial label generation and quota management; fallback label downloads; product usage and reliability statistics; optional deactivation feedback.
-- **Data sent**:
-  - Registration: The email address submitted during setup, site URL, whether carrier settings already exist, and a persistent installation identifier. License-related requests also include the license key where applicable.
-  - Free-trial label generation: Setup email address, selected carrier and label format, and the carrier request needed to create the shipment. Depending on the carrier, this includes sender and recipient names, addresses, email addresses and phone numbers, parcel weight and dimensions, delivery service and pickup-point details, shipment references, and carrier account/authentication fields. WCMultiShipping forwards this request to the selected carrier and returns the carrier response, label PDF and remaining trial allowance.
-  - Free API V2 credit (Mondial Relay): For each production label created in the Free edition with your own Mondial Relay API V2 credentials, the setup email address, an opaque random credit key, and then the result (created, failed or unknown) with the server-issued attempt identifier. No shipment, customer or carrier-credential data is sent, and the settlement is also sent when no credit remains, so that the server balance stays accurate. Sandbox labels send nothing about the label itself; a production credit result still owed for the same order is sent first.
-  - Label download fallback: The carrier label URL when a direct download fails.
-  - Usage statistics: A persistent, randomly generated installation identifier; event identifier and UTC timestamp; plugin version; major WordPress, WooCommerce and PHP versions; locale; Free/Pro package status; and whether a license key is present. Events describe installation observation, onboarding, carrier configuration and credential-test outcomes, rate previews, settings changes, Pro feature views/clicks, Pro activation where applicable, label-generation success or failure, and daily Chronopost pickup checkout counts. Event properties include the carrier, setup step, result/error category, package tier, generation direction and failure stage where relevant. The daily Chronopost pickup aggregate contains only the measured UTC day, its coverage status and send delay, and counts: WooCommerce shopper sessions (one per guest browser or per logged-in account and day) where Chronopost Consigne or relay pickup was offered, selected at checkout, or ordered, for single- or multi-package carts, and orders saved with a Consigne or relay pickup point, by package mode and by point type (locker or merchant). It never identifies an order, customer, cart, session or pickup point; local deduplication rows stay in your database (order rows keep the local order ID to finalize their marker) and are deleted once their day is closed. Local storage is capped at 20,000 row insert attempts per day (a day over the cap is sent flagged as incomplete) and a day still unsent after 7 days is discarded, then reported once as a coverage gap without counts. A failed Mondial Relay API V1 label event also carries the carrier status code, the kind of account (demonstration, merchant or empty), whether Mondial Relay had already accepted this account on this site, and the module's package weight check result; the store keeps a one-way fingerprint of accepted accounts locally and never sends it. These telemetry events do not include customer names, email addresses, postal addresses, order identifiers, carrier credentials or license-key values. The installation identifier is also sent with registration requests, allowing usage events to be associated with the registered installation.
-  - Deactivation feedback: Optional feedback submitted by the administrator.
-- **When**:
-  - Registration is sent when the administrator submits the setup email; license requests are sent when the corresponding license actions are used.
-  - Free-trial generation requests are sent when an administrator requests a trial label, while an allowance remains.
-  - Free API V2 credit requests are sent before each Free production Mondial Relay API V2 label and after Mondial Relay answers (for a created shipment, once its reference is saved); a result not yet acknowledged by the server is sent on the next API V2 generation attempt for that order.
-  - Fallback downloads occur only when direct label downloads fail.
-  - Usage events are sent automatically on activation, the first observed administration visit, and the corresponding plugin actions. Duplicate installation events are suppressed. Failed telemetry deliveries may be retried during subsequent administration visits or events. Daily Chronopost pickup counts are stored locally during checkout without any network request, then sent from a later regular administration page visit once the UTC day has been over for at least a full day (at most three days per visit); a day is kept until the service accepts it or definitively refuses it.
-  - Deactivation feedback is sent only if the administrator chooses to submit it.
-- **Transport**: Registration, free-trial label generation and telemetry requests use HTTPS.
-- **Service provider**: WCMultiShipping
-- **Terms of service**: https://www.wcmultishipping.com/mentions-legales
-- **Privacy policy**: https://www.wcmultishipping.com/politique-de-confidentialite
+#### Maps at checkout
+The OpenStreetMap map loads its tiles from openstreetmap.org and Leaflet from unpkg.com in the shopper's browser. The Google Maps map (Pro) loads Google Maps.
 
-By using this plugin, you acknowledge that data will be transmitted to these external services as described above. Please review each service's terms and privacy policies to ensure compliance with your local data protection regulations.
+[OpenStreetMap terms](https://osmfoundation.org/wiki/Terms_of_Use) · [OpenStreetMap privacy](https://osmfoundation.org/wiki/Privacy_Policy) · [Google Maps terms](https://cloud.google.com/maps-platform/terms) · [Google privacy](https://policies.google.com/privacy)
 
-### Installation
+#### WcMultiShipping
+- **Registration and license**: the setup email, the site URL, an installation ID and, for Pro, the license key.
+- **Free trial labels**: the label request (sender, recipient, parcel and carrier credentials), forwarded to the carrier.
+- **Free Mondial Relay API V2 labels**: the setup email and the result of each label, to count the Free quota.
+- **Label download fallback**: the carrier's label URL, when the direct download fails.
+- **Usage statistics**, sent automatically: the installation ID, software versions, locale, edition and feature usage events. No customer, order, credential or license data. The installation ID links them to the registered site.
+- **Deactivation feedback**: only if you send it.
 
-1. Download and install the WcMultiShipping plugin via the "Plugins" section of your WordPress admin panel.
-2. Activate the plugin through the "Plugins" menu.
-3. Configure the Mondial Relay and Chronopost shipping methods in the WooCommerce settings.
-4. Customize your shipping rates and conditions based on your business needs.
-5. Manage your shipping labels directly from the WooCommerce admin panel.
+[Legal notice](https://www.wcmultishipping.com/mentions-legales) · [Privacy](https://www.wcmultishipping.com/politique-de-confidentialite)
 
-### Frequently Asked Questions
+== Installation ==
 
-= How do I save time using WcMultiShipping? =
-WcMultiShipping automates the label generation process and integrates directly with your WooCommerce store, allowing you to manage everything from one place.
+1. In your WordPress admin, go to Plugins > Add New, search for WcMultiShipping, then install and activate it.
+2. Open the WcMultiShipping menu: the setup guides you to WooCommerce > Settings, where each carrier has its own tab for your credentials.
+3. Add the shipping methods to your WooCommerce shipping zones and set your rates.
+4. Generate labels from your WooCommerce orders.
 
-= Is the plugin easy to use? =
-Absolutely! The plugin is designed for ease of use, with a straightforward setup process and a user-friendly interface.
+== Frequently Asked Questions ==
 
-= Can I set custom shipping rates for Mondial Relay? =
-Yes, you can define shipping rates based on cart total, order weight, and specific shipping zones.
+= Do I need my own carrier contract? =
+Yes. WcMultiShipping connects to your own Mondial Relay, Chronopost or Relais Colis business account, so you keep your negotiated rates.
 
-= Does the plugin support automatic label generation for Mondial Relay? =
-Yes, the Pro version of the plugin allows for automatic label generation, saving you significant time and effort.
+= What is the difference between Free and Pro? =
+Free includes the pickup maps, shipping rates and 3 trial labels. Pro adds unlimited labels, bulk printing, automatic labels and automatic tracking. See the [pricing page](https://www.wcmultishipping.com/tarifs).
 
-= How can I configure Mondial Relay for WooCommerce? =
-We provide a detailed setup guide on our website. You can follow the steps here: [Mondial Relay WooCommerce Setup](https://www.wcmultishipping.com/mondial-relay-woocommerce)
+= Does it support Mondial Relay Lockers? =
+Yes. Offer Point Relais only, Lockers only, or both in one shipping method.
+
+= Can I offer free shipping above an order amount? =
+Yes. Each shipping method has a free shipping threshold, in addition to its weight or cart-total rates.
+
+= Does it work with the WooCommerce block checkout? =
+Yes. Pickup point selection works with both the classic and the block checkout.
 
 = How do I set up Relais Colis? =
-
-Open WooCommerce > Settings > Relais Colis, enter the activation key supplied with your carrier account and save. A prepaid account also requires its hash. Use the connection test with credentials issued for the selected environment. Add the Relais Colis method to a French shipping zone and configure its weight rates.
-
-Standard relay delivery supports one parcel per order up to 20 kg. The shopper selects a relay in Classic or Blocks checkout. The original delivery address stays on the order. Relay search sends the postcode and city to the French public geocoding service and the search coordinates to Relais Colis.
-
-Generate and reprint the label from the WooCommerce order. If the PDF is temporarily unavailable, retrieve it again using the recorded parcel number. If an announcement timed out, confirm the shipment in the carrier portal before authorizing another attempt. Deleting a local PDF keeps the carrier shipment reference.
-
-The free edition uses the linked WcMultiShipping account quota. On generation it sends the carrier credentials and parcel details to WcMultiShipping's free label service, which submits the announcement to Relais Colis. PRO submits directly to the carrier and supports automatic tracking. B2C return documents require the return option on the carrier contract.
+Go to WooCommerce > Settings > Relais Colis, enter the activation key of your carrier account (and the hash for a prepaid account), then test the connection. Add the Relais Colis method to a French shipping zone and set its weight rates. Full steps in the [Relais Colis setup guide](https://www.wcmultishipping.com/relais-colis-woocommerce).
 
 == Screenshots ==
 
-1. Chronopost order listing
-2. Chronopost WooCommerce shipping methods
-3. Chronopost shipping methods configuration
+1. Mondial Relay pickup point and Locker map displayed at WooCommerce checkout
+2. Mondial Relay, Chronopost and Relais Colis shipping methods inside WooCommerce shipping zones
+3. Weight and cart-total shipping rate grid configuration for Mondial Relay
+4. One-click label generation and parcel tracking directly from the WooCommerce order screen
+5. Bulk label generation and shipment status overview in the WooCommerce order listing
+6. Relais Colis relay point search and map at WooCommerce checkout
 
 == Changelog ==
+
+= 3.1.2 =
+Onboarding keeps the shipping rates you already configured and only adds the 10€ test rate to pickup methods without a rate. No test rate is added when your France shipping zone also covers other countries.
+Fixed downloading the labels of a multi-parcel shipment from the order screen.
+Stricter sanitization of the order shipping method, pickup point and Mondial Relay credential fields.
+Declared compatibility with WooCommerce 11.3.
+Updated the plugin description, FAQ, banner and screenshots.
 
 = 3.1.1 =
 Added the wms_tracking_saved action so shipment tracking plugins can follow outward Mondial Relay, Chronopost and Relais Colis tracking numbers.
@@ -180,7 +139,7 @@ Fixed pickup receipt invalidation when the first package shipping rate changes.
 = 3.0.9 =
 Fixed the classic checkout remaining blocked after selecting a Mondial Relay pickup point.
 Added Chronopost Consigne and per-shipping-method locker settings for Chrono Relais.
-* Removed: UPS integration (no longer supported)
+* Removed: UPS integration (no longer supported).
 
 = 3.0.8 =
 Security update: hardened pickup-point changes in the WooCommerce order editor.
@@ -215,50 +174,46 @@ Mondial Relay discount threshold fix
 SQL hardening in admin flow
 
 = 3.0.0 - June 2025 =
-WooCommerce new version compatibilty
-PickUp selection popup design improvements
+WooCommerce new version compatibility
+Pickup selection popup design improvements
 Full French translation
 Code improvement
-CURL disabled error displayed
-Debug mode 
+Error message when cURL is disabled
+Debug mode
 
 = 2.5.6 - June 2025 =
-MR Label fix 
+MR Label fix
 Pickup points location fix
-
 
 = 2.5.5 - February 2025 =
 Chronopost Shipping Methods Per Country update
-Fix w/ assigning order to Chronopost / MR from admin page
-Compatibilty with new WordPress Select For Country in checkout
-Order status tracking fix + Chronopost link to doc 
-
-
+Fixed assigning order to Chronopost / MR from admin page
+Compatibility with the new WordPress country select in checkout
+Order status tracking fix + Chronopost link to doc
 
 = 2.5.1 - September 2024 =
 Front-end issue fixed
 Inward label issue fixed
 
 = 2.5.0 - July 2024 =
-WordPress HPOS compatibilty
-CRON fix + tracking status update 
+WordPress HPOS compatibility
+CRON fix + tracking status update
 Multiple Chronopost fixes
-New WordPress checkout compatibilty
+New WordPress checkout compatibility
 
 = 2.4.6 - November 2023 =
 Mondial Relay Pickup point issue fixed.
 
 = 2.4.5 - November 2023 =
 Chronopost2Shop sending method
-WooCommerce compatibilty fix
-WooCommerce HPOS compatibilty
+WooCommerce compatibility fix
+WooCommerce HPOS compatibility
 Phone number regex improvement
-Modal improvement w/ WooCommerce new checkout
+Modal improvement with WooCommerce new checkout
 Chronopost Label Format selection
 
-
 = 2.3.8 - November 2023 =
-Security fixes (Logs could be checked from the front-end)
+Security fix: logs could be read from the front end
 
 = 2.3.7 - November 2023 =
 Missing CSS file fix
@@ -270,7 +225,6 @@ Google Maps issue fixed
 CSS file inclusion fix
 Chronopost improvement
 WooCommerce block integration
-
 
 = 2.3.3 - September 2023 =
 Chronopost : Recipient address 2
@@ -285,7 +239,7 @@ WooCommerce x Gutenberg fix
 Packaging weight fix (kg vs g)
 
 = 2.2.0 - July 2023 =
-Chronopost Adress Fix
+Chronopost address fix
 Download as PDF when there's only one label
 WooCommerce block
 
@@ -293,23 +247,23 @@ WooCommerce block
 Chronopost tracking improvements
 
 = 2.1.7 - 07 February 2023 =
-Pick up points selection pop-up design improvements
+Pickup points selection pop-up design improvements
 
 = 2.1.6 - 01 February 2023 =
-Pick up points selection pop-up design improvements
+Pickup points selection pop-up design improvements
 Chronopost status update fix
 
 = 2.1.5 - 24 December 2022 =
-Adding Netherlands to Mondial Relay countries list
+Added the Netherlands to Mondial Relay countries list
 OpenStreetMaps click issue with Chrome is now fixed
 Improvements regarding weight calculation
 
 = 2.1.2 - 24 December 2022 =
-Fix issued with Zip code starting with "0"
+Fixed postcodes starting with "0"
 
 = 2.1.1 - 17 December 2022 =
-Order status are now available on front-end
-Fixed issue with wrong characters (Mondial relay addresses)
+Order statuses are now available on front-end
+Fixed wrong characters in Mondial Relay addresses
 
 = 1.9.5 - 29 March 2022 =
 Chronopost Quickcost fix
@@ -317,9 +271,7 @@ Multiple maps displayed issue fixed
 
 = 1.8.7 - 29 March 2022 =
 Fix with float value for parcel size
-
-= 1.8.7 - 29 March 2022 =
-OSM alert pop up fix
+OSM alert pop-up fix
 
 = 1.8.5 - 16 March 2022 =
 Chronopost new delivery methods + shipping label generation fix
@@ -328,7 +280,7 @@ Chronopost new delivery methods + shipping label generation fix
 OpenStreetMap as default map provider + ChronoFresh
 
 = 0.1.0 - 24 October 2021 =
-Some advices and some help have been added into the interfaces
+Added guidance in the admin screens
 
 = 0.1.0 - 17 May 2021 =
 OpenStreetMap integration
@@ -347,5 +299,3 @@ Mondial Relay support.
 
 = 0.0.1 - 10 February 2021 =
 First release.
-
-== Upgrade Notice ==

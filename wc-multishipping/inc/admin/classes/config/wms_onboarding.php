@@ -68,8 +68,12 @@ class wms_onboarding {
 		$preview_product_id = self::sanitize_preview_product_id( $draft['preview_product_id'], $preview_products );
 		$store_defaults = self::get_store_defaults();
 		$step_statuses = self::get_step_statuses( $draft, $zone_id, $selected_ids );
+		$rate_plan = class_exists( 'WC_Shipping_Zones' )
+			? self::plan_test_rates( self::get_default_rate_service_ids( $draft ) )
+			: [ 'add' => [], 'kept' => [] ];
 
 		return [
+			'kept_rates' => empty( $rate_plan['kept'] ) ? ( empty( $rate_plan['skipped'] ) ? 'none' : 'shared' ) : ( ! empty( $rate_plan['skipped'] ) ? 'partial' : ( empty( $rate_plan['add'] ) ? 'all' : 'some' ) ),
 			'registration' => self::get_registration_view_data(),
 			'show_wizard' => $show_wizard,
 			'current_step' => $current_step,
@@ -998,14 +1002,16 @@ class wms_onboarding {
 	private static function save_rates_step() {
 		$draft = self::get_draft();
 		$default_rate_services = self::get_default_rate_service_ids( $draft );
-		$zone_id = self::ensure_testing_zone_id();
 
 		if ( empty( $default_rate_services ) ) {
 			wms_enqueue_message( __( 'No pickup method was found for the selected carriers. Restart the onboarding from the first step.', 'wc-multishipping' ), 'error' );
 			self::redirect_to_wizard( self::STEP_CARRIERS );
 		}
 
-		foreach ( $default_rate_services as $service_id ) {
+		$plan = self::plan_test_rates( $default_rate_services );
+		$zone_id = $plan['zone_id'] ?? self::ensure_testing_zone_id();
+
+		foreach ( $plan['add'] as $service_id ) {
 			$service = self::get_service_definitions()[ $service_id ] ?? null;
 
 			if ( ! $service ) {
@@ -1036,10 +1042,19 @@ class wms_onboarding {
 			'configured_carriers_count' => count( self::get_selected_carriers( $draft ) ),
 		] );
 
-		wms_enqueue_message(
-			__( 'A default 10€ test rate has been applied to the France shipping zone for the selected pickup methods.', 'wc-multishipping' ),
-			'success'
-		);
+		if ( ! empty( $plan['skipped'] ) && empty( $plan['kept'] ) ) {
+			$message = __( 'No test rate was added because your France shipping zone also covers other countries. Add your rates to that zone in WooCommerce.', 'wc-multishipping' );
+		} elseif ( ! empty( $plan['skipped'] ) ) {
+			$message = __( 'Your existing shipping rates have been kept and no test rate was added for the other pickup methods. Add them to your France shipping zone in WooCommerce if needed.', 'wc-multishipping' );
+		} elseif ( empty( $plan['kept'] ) ) {
+			$message = __( 'A default 10€ test rate has been applied to the France shipping zone for the selected pickup methods.', 'wc-multishipping' );
+		} elseif ( empty( $plan['add'] ) ) {
+			$message = __( 'Your existing shipping rates have been kept.', 'wc-multishipping' );
+		} else {
+			$message = __( 'A default 10€ test rate has been applied only to the pickup methods without a rate. Your existing shipping rates have been kept.', 'wc-multishipping' );
+		}
+
+		wms_enqueue_message( $message, 'success' );
 		self::redirect_to_wizard( self::STEP_PREVIEW );
 	}
 
@@ -1098,6 +1113,17 @@ class wms_onboarding {
 				],
 			]
 		);
+
+		if ( ! empty( $current_settings['title'] ) ) {
+			$next_settings['title'] = $current_settings['title'];
+		}
+		if ( 'yes' === ( $current_settings['free_shipping'] ?? '' ) ) {
+			$next_settings['free_shipping'] = 'yes';
+			$next_settings['shipping_rates'][0]['price'] = 0;
+		}
+		if ( ! empty( $current_settings['free_shipping_condition'] ) ) {
+			$next_settings['free_shipping_condition'] = $current_settings['free_shipping_condition'];
+		}
 
 		update_option( 'woocommerce_' . $service_id . '_' . $instance->get_instance_id() . '_settings', $next_settings );
 	}
@@ -1223,13 +1249,226 @@ class wms_onboarding {
 	}
 
 	private static function is_service_configured( $service_id, $zone_id ) {
-		$instance = self::find_service_instance( $service_id, $zone_id );
-		if ( ! $instance ) {
+		$zone = self::get_zone_object( $zone_id );
+		if ( ! $zone || ! method_exists( $zone, 'get_shipping_methods' ) ) {
 			return false;
 		}
 
-		$settings = get_option( 'woocommerce_' . $service_id . '_' . $instance->get_instance_id() . '_settings', [] );
-		return ! empty( $settings['shipping_rates'] );
+		$equivalent_ids = self::get_equivalent_service_ids( $service_id );
+		foreach ( $zone->get_shipping_methods( true ) as $method ) {
+			if ( ! in_array( $method->id, $equivalent_ids, true ) ) {
+				continue;
+			}
+
+			if ( self::has_pricing( get_option( 'woocommerce_' . $method->id . '_' . $method->get_instance_id() . '_settings', [] ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static function plan_test_rates( $service_ids ) {
+		$plan = [ 'add' => [], 'kept' => [], 'skipped' => [], 'zone_id' => null ];
+		$enabled_zone_ids = [];
+		$disabled_zone_ids = [];
+		$french_zones = self::get_french_zones();
+		$target_zone_id = $french_zones['target'];
+
+		$checked_zone_ids = $french_zones['reachable'];
+		$france_zone_id = self::find_france_zone_id();
+		if ( $france_zone_id > 0 ) {
+			$checked_zone_ids[] = $france_zone_id;
+		}
+
+		foreach ( $service_ids as $service_id ) {
+			$zone_id = self::find_existing_rate_zone_id( $service_id, array_unique( $checked_zone_ids ) );
+			if ( null === $zone_id ) {
+				$plan['add'][] = $service_id;
+				continue;
+			}
+
+			$plan['kept'][] = $service_id;
+			$enabled_zone_ids[] = self::find_existing_rate_zone_id( $service_id, array_unique( $checked_zone_ids ), true );
+			$disabled_zone_ids[] = $zone_id;
+		}
+
+		$ranked = array_values( array_intersect( $checked_zone_ids, $enabled_zone_ids ) );
+		if ( empty( $ranked ) ) {
+			$ranked = array_values( array_intersect( $checked_zone_ids, $disabled_zone_ids ) );
+		}
+		$rate_zone_id = $ranked[0] ?? null;
+
+		if ( empty( $plan['add'] ) ) {
+			$plan['zone_id'] = $rate_zone_id;
+		} elseif ( null !== $target_zone_id && $french_zones['target_is_france_only'] ) {
+			$plan['zone_id'] = $target_zone_id;
+		} elseif ( null !== $rate_zone_id ) {
+			$plan['skipped'] = $plan['add'];
+			$plan['add'] = [];
+			$plan['zone_id'] = $rate_zone_id;
+		} elseif ( $france_zone_id > 0 && ! self::is_france_only_zone( $france_zone_id ) ) {
+			$plan['skipped'] = $plan['add'];
+			$plan['add'] = [];
+			$plan['zone_id'] = $france_zone_id;
+		}
+
+		return $plan;
+	}
+
+	private static function get_french_zones() {
+		$reachable = [];
+		$france_ids = [];
+		$catch_all_id = null;
+		$france_only_ids = [];
+		$earlier_intervals = [];
+		$all_postcodes = [ [ 0, 99999 ] ];
+
+		foreach ( \WC_Shipping_Zones::get_zones() as $zone ) {
+			$codes = [];
+			$postcodes = [];
+			foreach ( (array) ( $zone['zone_locations'] ?? [] ) as $location ) {
+				if ( 'postcode' === $location->type ) {
+					$postcodes[] = (string) $location->code;
+				} else {
+					$codes[] = strtoupper( (string) $location->code );
+				}
+			}
+
+			if ( ! empty( $codes ) && ! in_array( 'EU', $codes, true ) && empty( preg_grep( '/^FR(:|$)/', $codes ) ) ) {
+				continue;
+			}
+
+			$intervals = empty( $postcodes ) ? $all_postcodes : self::get_postcode_intervals( $postcodes );
+			if ( self::is_zone_shadowed( $intervals, $earlier_intervals ) ) {
+				continue;
+			}
+			$earlier_intervals = array_merge( $earlier_intervals, $intervals );
+
+			$zone_id = (int) $zone['id'];
+			$reachable[] = $zone_id;
+			if ( self::covers_only_france( $codes ) ) {
+				$france_only_ids[] = $zone_id;
+			}
+			if ( in_array( 'FR', $codes, true ) ) {
+				$france_ids[] = $zone_id;
+			}
+
+			if ( empty( $postcodes ) && ( empty( $codes ) || in_array( 'FR', $codes, true ) || in_array( 'EU', $codes, true ) ) ) {
+				$catch_all_id = $zone_id;
+				break;
+			}
+		}
+
+		if ( null === $catch_all_id && ! self::is_zone_shadowed( $all_postcodes, $earlier_intervals ) ) {
+			$reachable[] = 0;
+		}
+
+		$target = in_array( $catch_all_id, $france_ids, true ) ? $catch_all_id : null;
+		if ( null === $catch_all_id && ! empty( $france_ids ) ) {
+			$target = $france_ids[0];
+		}
+
+		$safe_ids = array_values( array_intersect( $france_ids, $france_only_ids ) );
+		if ( ! in_array( $target, $france_only_ids, true ) && ! empty( $safe_ids ) ) {
+			$target = $safe_ids[0];
+		}
+
+		return [
+			'reachable' => $reachable,
+			'target' => $target,
+			'target_is_france_only' => in_array( $target, $france_only_ids, true ),
+		];
+	}
+
+	private static function covers_only_france( $codes ) {
+		return empty( preg_grep( '/^FR(:.*)?$/', $codes, PREG_GREP_INVERT ) );
+	}
+
+	private static function is_france_only_zone( $zone_id ) {
+		$codes = [];
+		foreach ( \WC_Shipping_Zones::get_zones() as $zone ) {
+			if ( (int) $zone['id'] !== (int) $zone_id ) {
+				continue;
+			}
+
+			foreach ( (array) ( $zone['zone_locations'] ?? [] ) as $location ) {
+				if ( 'postcode' !== $location->type ) {
+					$codes[] = strtoupper( (string) $location->code );
+				}
+			}
+		}
+
+		return self::covers_only_france( $codes );
+	}
+
+	private static function get_postcode_intervals( $patterns ) {
+		$intervals = [];
+		foreach ( $patterns as $pattern ) {
+			$pattern = preg_replace( '/[\s\-]/', '', (string) $pattern );
+			if ( preg_match( '/^(\d+)\.\.\.(\d+)$/', $pattern, $matches ) ) {
+				$interval = [ (int) $matches[1], (int) $matches[2] ];
+			} elseif ( preg_match( '/^(\d{0,5})\*$/', $pattern, $matches ) ) {
+				$size = pow( 10, 5 - strlen( $matches[1] ) );
+				$interval = [ (int) $matches[1] * $size, ( (int) $matches[1] + 1 ) * $size - 1 ];
+			} elseif ( preg_match( '/^\d{5}$/', $pattern ) ) {
+				$interval = [ (int) $pattern, (int) $pattern ];
+			} else {
+				continue;
+			}
+
+			$interval = [ max( 0, $interval[0] ), min( 99999, $interval[1] ) ];
+			if ( $interval[0] <= $interval[1] ) {
+				$intervals[] = $interval;
+			}
+		}
+
+		return $intervals;
+	}
+
+	private static function is_zone_shadowed( $intervals, $earlier_intervals ) {
+		sort( $earlier_intervals );
+		foreach ( $intervals as list( $first, $last ) ) {
+			foreach ( $earlier_intervals as list( $earlier_first, $earlier_last ) ) {
+				if ( $earlier_first <= $first && $earlier_last >= $first ) {
+					$first = $earlier_last + 1;
+				}
+			}
+			if ( $first <= $last ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	private static function find_existing_rate_zone_id( $service_id, $zone_ids, $enabled_only = false ) {
+		$equivalent_ids = self::get_equivalent_service_ids( $service_id );
+
+		foreach ( $zone_ids as $zone_id ) {
+			foreach ( self::get_zone_object( $zone_id )->get_shipping_methods( $enabled_only ) as $method ) {
+				if ( ! in_array( $method->id, $equivalent_ids, true ) ) {
+					continue;
+				}
+
+				$settings = get_option( 'woocommerce_' . $method->id . '_' . $method->get_instance_id() . '_settings', [] );
+				if ( self::has_pricing( $settings ) ) {
+					return (int) $zone_id;
+				}
+			}
+		}
+
+		return null;
+	}
+
+	private static function get_equivalent_service_ids( $service_id ) {
+		$mondial_relay = [ 'mondial_relay_point_relais', 'mondial_relay_lockers', 'mondial_relay_point_relais_lockers' ];
+
+		return in_array( $service_id, $mondial_relay, true ) ? $mondial_relay : [ $service_id ];
+	}
+
+	private static function has_pricing( $settings ) {
+		return ! empty( $settings['shipping_rates'] ) || 'yes' === ( $settings['quickcost'] ?? '' );
 	}
 
 	private static function has_any_wms_configured_rate() {
@@ -1756,7 +1995,7 @@ class wms_onboarding {
 			'price' => isset( $rate['price'] ) ? (string) $rate['price'] : '10',
 			'instance_id' => $instance ? $instance->get_instance_id() : 0,
 			'instance_url' => $instance ? admin_url( 'admin.php?page=wc-settings&tab=shipping&instance_id=' . $instance->get_instance_id() ) : '',
-			'is_configured' => ! empty( $settings['shipping_rates'] ),
+			'is_configured' => self::has_pricing( $settings ),
 		];
 	}
 
@@ -1795,7 +2034,40 @@ class wms_onboarding {
 			return $address;
 		}
 
-		foreach ( $zone->get_zone_locations() as $location ) {
+		$locations = $zone->get_zone_locations();
+		$zone_countries = [];
+		$french_locations = [];
+		foreach ( $locations as $location ) {
+			if ( in_array( $location->type, [ 'country', 'state' ], true ) ) {
+				$zone_countries[] = $location;
+				if ( preg_match( '/^FR(:|$)/', (string) $location->code ) ) {
+					$french_locations[] = $location;
+				}
+			}
+		}
+		$has_europe = false;
+		foreach ( $locations as $location ) {
+			$has_europe = $has_europe || ( 'continent' === $location->type && 'EU' === $location->code );
+		}
+		if ( ! empty( $french_locations ) || $has_europe ) {
+			if ( empty( $french_locations ) ) {
+				$address = array_merge( $address, [ 'country' => 'FR', 'state' => '', 'postcode' => '75001', 'city' => 'Paris' ] );
+			}
+			$locations = array_merge(
+				$french_locations,
+				array_filter(
+					$locations,
+					function ( $location ) {
+						return 'postcode' === $location->type;
+					}
+				)
+			);
+		}
+		if ( ( empty( $zone_countries ) || ! empty( $french_locations ) ) && 'FR' !== $address['country'] ) {
+			$address = array_merge( $address, [ 'country' => 'FR', 'state' => '', 'postcode' => '75001', 'city' => 'Paris' ] );
+		}
+
+		foreach ( $locations as $location ) {
 			if ( 'country' === $location->type ) {
 				$address['country'] = $location->code;
 				break;
@@ -1813,6 +2085,54 @@ class wms_onboarding {
 				if ( $postcode ) {
 					$address['postcode'] = substr( $postcode, 0, 5 );
 				}
+			}
+		}
+
+		return self::match_preview_address_to_zone( $address, $zone_id, $zone->get_zone_locations() );
+	}
+
+	private static function match_preview_address_to_zone( $address, $zone_id, $locations ) {
+		if ( 'FR' !== $address['country'] || ! method_exists( 'WC_Shipping_Zones', 'get_zone_matching_package' ) ) {
+			return $address;
+		}
+
+		$get_postcodes = function ( $zone_locations ) {
+			$patterns = [];
+			foreach ( (array) $zone_locations as $location ) {
+				if ( 'postcode' === $location->type ) {
+					$patterns[] = $location->code;
+				}
+			}
+
+			return self::get_postcode_intervals( $patterns );
+		};
+		$own_intervals = $get_postcodes( $locations );
+		$candidates = [ (int) $address['postcode'], 75001, 69001, 13001, 31000, 33000, 59000, 44000, 67000, 35000, 21000 ];
+		foreach ( $own_intervals as list( $first ) ) {
+			$candidates[] = $first;
+		}
+		foreach ( \WC_Shipping_Zones::get_zones() as $other_zone ) {
+			foreach ( $get_postcodes( $other_zone['zone_locations'] ?? [] ) as list( $first, $last ) ) {
+				array_push( $candidates, $first, $first - 1, $last + 1 );
+			}
+		}
+
+		$postcodes = [ $address['postcode'] ];
+		foreach ( $candidates as $candidate_number ) {
+			$inside = empty( $own_intervals );
+			foreach ( $own_intervals as list( $first, $last ) ) {
+				$inside = $inside || ( $candidate_number >= $first && $candidate_number <= $last );
+			}
+			if ( $inside && $candidate_number >= 1000 && $candidate_number <= 99999 ) {
+				$postcodes[] = sprintf( '%05d', $candidate_number );
+			}
+		}
+
+		foreach ( array_unique( $postcodes ) as $postcode ) {
+			$candidate = array_merge( $address, [ 'postcode' => $postcode ] );
+			$matched = \WC_Shipping_Zones::get_zone_matching_package( [ 'destination' => $candidate ] );
+			if ( $matched && (int) $matched->get_id() === (int) $zone_id ) {
+				return $candidate;
 			}
 		}
 
@@ -1895,15 +2215,17 @@ class wms_onboarding {
 
 		$ordered_services = array_values( array_unique( array_merge( $relay_services, $selected_services ) ) );
 
-		foreach ( $ordered_services as $service_id ) {
-			$instance = self::find_service_instance( $service_id, $zone_id );
-			if ( ! $instance ) {
-				continue;
-			}
+		$zone = self::get_zone_object( $zone_id );
+		$methods = $zone && method_exists( $zone, 'get_shipping_methods' ) ? $zone->get_shipping_methods( true ) : [];
 
-			$rate_id = $service_id . ':' . $instance->get_instance_id();
-			if ( isset( $rates[ $rate_id ] ) ) {
-				return $rate_id;
+		foreach ( $ordered_services as $service_id ) {
+			foreach ( array_unique( array_merge( [ $service_id ], self::get_equivalent_service_ids( $service_id ) ) ) as $candidate_id ) {
+				foreach ( $methods as $method ) {
+					$rate_id = $candidate_id . ':' . $method->get_instance_id();
+					if ( $method->id === $candidate_id && isset( $rates[ $rate_id ] ) ) {
+						return $rate_id;
+					}
+				}
 			}
 		}
 

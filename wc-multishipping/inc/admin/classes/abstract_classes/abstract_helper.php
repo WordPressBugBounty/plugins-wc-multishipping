@@ -196,10 +196,10 @@ abstract class abstract_helper {
 
 
 	public function save_admin_shipping_method_selection( $post_id ) {
-		$nonce = $_POST['wms_admin_shipping_method_nonce'] ?? '';
-		if ( ! is_admin() || ! is_string( $nonce ) || '' === $nonce
+		$nonce = isset( $_POST['wms_admin_shipping_method_nonce'] ) && is_string( $_POST['wms_admin_shipping_method_nonce'] ) ? sanitize_text_field( wp_unslash( $_POST['wms_admin_shipping_method_nonce'] ) ) : '';
+		if ( ! is_admin() || '' === $nonce
 			|| ! current_user_can( 'edit_shop_order', $post_id )
-			|| ! wp_verify_nonce( wp_unslash( $nonce ), 'wms_admin_shipping_method_selection_' . $post_id ) ) {
+			|| ! wp_verify_nonce( $nonce, 'wms_admin_shipping_method_selection_' . $post_id ) ) {
 			return;
 		}
 
@@ -208,14 +208,13 @@ abstract class abstract_helper {
 			return;
 		}
 
-		$method = $_POST['wms_shipping_method_to_select'] ?? '';
-		$item_id = $_POST['wms_order_item_id'] ?? '';
-		if ( ! is_string( $method ) || ! is_string( $item_id ) || ! preg_match( '/^[1-9][0-9]*$/D', $item_id ) ) {
+		$new_method = isset( $_POST['wms_shipping_method_to_select'] ) && is_string( $_POST['wms_shipping_method_to_select'] ) ? sanitize_text_field( wp_unslash( $_POST['wms_shipping_method_to_select'] ) ) : '';
+		$item_id = isset( $_POST['wms_order_item_id'] ) && is_string( $_POST['wms_order_item_id'] ) ? sanitize_text_field( wp_unslash( $_POST['wms_order_item_id'] ) ) : '';
+		if ( '' === $new_method || ! preg_match( '/^[1-9][0-9]*$/D', $item_id ) ) {
 			return;
 		}
 
 		$order_class = static::get_order_class();
-		$new_method = wp_unslash( $method );
 		if ( ! array_key_exists( $new_method, $order_class::AVAILABLE_SHIPPING_METHODS ) ) {
 			return;
 		}
@@ -227,16 +226,16 @@ abstract class abstract_helper {
 		}
 
 		if ( in_array( $new_method, $order_class::ID_SHIPPING_METHODS_RELAY, true ) ) {
-			$pickup_point = $_POST['wms_pickup_point'] ?? '';
-			$pickup_info = $_POST['wms_pickup_info'] ?? '';
-			if ( ! is_string( $pickup_point ) || ! is_string( $pickup_info ) ) {
+			$pickup_point = isset( $_POST['wms_pickup_point'] ) && is_string( $_POST['wms_pickup_point'] ) ? sanitize_text_field( wp_unslash( $_POST['wms_pickup_point'] ) ) : '';
+			$pickup_info = isset( $_POST['wms_pickup_info'] ) && is_string( $_POST['wms_pickup_info'] ) ? filter_var( wp_unslash( $_POST['wms_pickup_info'] ), FILTER_UNSAFE_RAW ) : '';
+			if ( ! is_string( $pickup_info ) ) {
 				return;
 			}
 
-			$wms_pickup_point = wms_clean_var( wp_unslash( $pickup_point ), 'cmd', 0 );
+			$wms_pickup_point = wms_clean_var( $pickup_point, 'cmd', 0 );
 			$relay_info = [];
 			if ( '' !== $pickup_info ) {
-				$relay_info = json_decode( wp_unslash( $pickup_info ), true );
+				$relay_info = json_decode( $pickup_info, true );
 				if ( ! is_array( $relay_info ) || ! $relay_info ) {
 					return;
 				}

@@ -85,7 +85,7 @@ abstract class abstract_meta_box {
 								<?php echo implode( '<br/> ', $skybill_number_list['_wms_outward_parcels'] ); ?>
 							</div>
 							<a class="button button-small" target="_blank"
-								href="<?php echo wms_display_value( $download_link['_wms_outward_parcels'] ); ?>">
+								href="<?php echo esc_url( $download_link['_wms_outward_parcels'] ); ?>">
 								<?php echo esc_html_e( 'Download outward labels', 'wc-multishipping' ); ?>
 							</a>
 						</div>
@@ -101,7 +101,7 @@ abstract class abstract_meta_box {
 								<?php echo implode( '<br/> ', $skybill_number_list['_wms_inward_parcels'] ); ?>
 							</div>
 							<a class="button button-small" target="_blank"
-								href="<?php echo wms_display_value( $download_link['_wms_inward_parcels'] ); ?>">
+								href="<?php echo esc_url( $download_link['_wms_inward_parcels'] ); ?>">
 								<?php echo esc_html_e( 'Download inward label', 'wc-multishipping' ); ?>
 							</a>
 						</div>

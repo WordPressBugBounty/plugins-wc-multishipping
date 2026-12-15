@@ -10,6 +10,7 @@ $selected_carriers = $view_data['selected_carriers'];
 $selected_services = $view_data['selected_services'];
 $zone_choices = $view_data['zone_choices'];
 $zone_id = $view_data['zone_id'];
+$kept_rates = $view_data['kept_rates'];
 $connection = $view_data['connection'];
 $links = $view_data['links'];
 $dashboard = $view_data['dashboard'];
@@ -561,7 +562,21 @@ $connection_carrier_label = $connection_carrier_labels[ $active_connection_carri
                                 <div class="wms-panel__body">
                                     <input type="hidden" name="zone_id" value="<?php echo esc_attr( $zone_id ); ?>">
 
-                                    <p class="wms-rate-intro"><?php esc_html_e( 'We will apply a default 10€ shipping price so you can test the plugin right away.', 'wc-multishipping' ); ?></p>
+                                    <p class="wms-rate-intro">
+                                        <?php
+                                        if ( 'all' === $kept_rates ) {
+                                            esc_html_e( 'Your existing shipping rates will be kept.', 'wc-multishipping' );
+                                        } elseif ( 'partial' === $kept_rates ) {
+                                            esc_html_e( 'Your existing shipping rates will be kept. No test rate will be added for the other pickup methods: add them to your France shipping zone in WooCommerce if needed.', 'wc-multishipping' );
+                                        } elseif ( 'some' === $kept_rates ) {
+                                            esc_html_e( 'A default 10€ shipping price will only be applied to the pickup methods without a rate. Your existing rates will be kept.', 'wc-multishipping' );
+                                        } elseif ( 'shared' === $kept_rates ) {
+                                            esc_html_e( 'No test rate will be added because your France shipping zone also covers other countries. Add your rates to that zone in WooCommerce.', 'wc-multishipping' );
+                                        } else {
+                                            esc_html_e( 'We will apply a default 10€ shipping price so you can test the plugin right away.', 'wc-multishipping' );
+                                        }
+                                        ?>
+                                    </p>
                                     <p class="wms-rate-help">
                                         <?php
                                         printf(
@@ -578,7 +593,7 @@ $connection_carrier_label = $connection_carrier_labels[ $active_connection_carri
 
                             <div class="wms-form-actions">
                                 <a class="button" href="<?php echo esc_url( admin_url( 'admin.php?page=wc-multishipping&view=wizard&step=addresses' ) ); ?>"><?php esc_html_e( 'Back', 'wc-multishipping' ); ?></a>
-                                <button type="submit" class="button button-primary"><?php esc_html_e( 'Apply test rates and continue', 'wc-multishipping' ); ?></button>
+                                <button type="submit" class="button button-primary"><?php in_array( $kept_rates, [ 'all', 'partial', 'shared' ], true ) ? esc_html_e( 'Continue', 'wc-multishipping' ) : esc_html_e( 'Apply test rates and continue', 'wc-multishipping' ); ?></button>
                             </div>
                         </form>
                     <?php endif; ?>

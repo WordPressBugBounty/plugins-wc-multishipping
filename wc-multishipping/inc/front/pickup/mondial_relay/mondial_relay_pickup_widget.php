@@ -40,12 +40,13 @@ class mondial_relay_pickup_widget extends abstract_pickup_widget {
 
 	public static function restore_review_pickup( $serialized ) {
 		parse_str( $serialized, $fields );
-		$rates = isset( $_POST['shipping_method'] ) ? wc_clean( wp_unslash( $_POST['shipping_method'] ) ) : [];
+		$rates = isset( $_POST['shipping_method'] ) ? map_deep( wp_unslash( $_POST['shipping_method'] ), 'sanitize_text_field' ) : [];
 		self::restore_receipt( $fields['wms_mr_pickup_receipt'] ?? '', $rates );
 	}
 
 	public static function restore_checkout_pickup( $fields ) {
-		self::restore_receipt( wp_unslash( $_POST['wms_mr_pickup_receipt'] ?? '' ), $fields['shipping_method'] ?? [] );
+		$receipt = isset( $_POST['wms_mr_pickup_receipt'] ) && is_string( $_POST['wms_mr_pickup_receipt'] ) ? sanitize_text_field( wp_unslash( $_POST['wms_mr_pickup_receipt'] ) ) : '';
+		self::restore_receipt( $receipt, $fields['shipping_method'] ?? [] );
 	}
 
 	private static function restore_receipt( $receipt, $rates ) {
