@@ -3,7 +3,7 @@ Contributors: woomultishipping
 Tags: WooCommerce, Mondial Relay, Chronopost, Relais Colis, point relais
 Requires at least: 5.0
 Tested up to: 7.1
-Stable tag: 3.1.3
+Stable tag: 3.1.4
 Requires PHP: 7.4
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -110,6 +110,9 @@ Go to WooCommerce > Settings > Relais Colis, enter the activation key of your ca
 6. Relais Colis relay point search and map at WooCommerce checkout
 
 == Changelog ==
+
+= 3.1.4 =
+Declared WooCommerce High-Performance Order Storage (HPOS) compatibility to clear the WooCommerce incompatibility warning introduced when WooCommerce 11.3 compatibility was declared in 3.1.2.
 
 = 3.1.3 =
 Free Mondial Relay API V2 labels now go through WcMultiShipping like every other free label: one circuit for all carriers and API versions, with the same three-label quota, Sandbox labels included.
