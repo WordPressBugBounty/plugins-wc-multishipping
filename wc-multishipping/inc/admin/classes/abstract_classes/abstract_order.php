@@ -501,10 +501,6 @@ abstract class abstract_order {
 		if ( wms_free_label_proxy_client::has_dispatched_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
 			return true;
 		}
-		if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID && ! $is_return_order
-			&& \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::has_open_credit( $order->get_id() ) ) {
-			return true;
-		}
 		return false;
 	}
 
@@ -558,15 +554,7 @@ abstract class abstract_order {
 				wms_enqueue_message( __( 'Votre quota d’étiquettes gratuites est épuisé. Les nouvelles générations n’ont pas été traitées.', 'wc-multishipping' ), 'warning' );
 				return false;
 			}
-			$uses_direct_v2 = 'mondial_relay' === static::SHIPPING_PROVIDER_ID && \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
-			if ( 'mondial_relay' === static::SHIPPING_PROVIDER_ID && ! $uses_direct_v2 && ! $is_return_order
-				&& class_exists( \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::class )
-				&& \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::has_open_credit( $order->get_id() ) ) {
-				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
-				wms_enqueue_message( __( 'Une étiquette Mondial Relay API V2 gratuite est en cours pour cette commande. Réactivez « Utiliser l’API V2 » et relancez la génération pour la finaliser. Aucun envoi n’a été créé.', 'wc-multishipping' ), 'error' );
-				return false;
-			}
-			if ( ! $uses_direct_v2 && ! wms_free_label_proxy_client::begin_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
+			if ( ! wms_free_label_proxy_client::begin_operation( static::SHIPPING_PROVIDER_ID, $order->get_id(), $is_return_order ) ) {
 				( new wms_free_label_proxy_client() )->release_quota_lock( $free_quota_lock );
 				wms_enqueue_message( __( 'Unable to prepare this label request. Please try again.', 'wc-multishipping' ), 'error' );
 				return false;

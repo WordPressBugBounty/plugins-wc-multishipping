@@ -2,7 +2,7 @@
 /*
 Plugin Name: WCMultiShipping — Mondial Relay, InPost, Chronopost & Relais Colis for WooCommerce
 Description: Offer pickup delivery, create shipping labels and track parcels with Chronopost, Mondial Relay and Relais Colis.
-Version: 3.1.2
+Version: 3.1.3
 Author: Mondial Relay WooCommerce - WCMultiShipping
 Author URI: https://www.wcmultishipping.com/fr/mondial-relay-woocommerce/
 Requires Plugins: woocommerce

@@ -3,7 +3,7 @@ Contributors: woomultishipping
 Tags: WooCommerce, Mondial Relay, Chronopost, Relais Colis, point relais
 Requires at least: 5.0
 Tested up to: 7.1
-Stable tag: 3.1.2
+Stable tag: 3.1.3
 Requires PHP: 7.4
 License: GPLv3
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -67,7 +67,6 @@ The OpenStreetMap map loads its tiles from openstreetmap.org and Leaflet from un
 #### WcMultiShipping
 - **Registration and license**: the setup email, the site URL, an installation ID and, for Pro, the license key.
 - **Free trial labels**: the label request (sender, recipient, parcel and carrier credentials), forwarded to the carrier.
-- **Free Mondial Relay API V2 labels**: the setup email and the result of each label, to count the Free quota.
 - **Label download fallback**: the carrier's label URL, when the direct download fails.
 - **Usage statistics**, sent automatically: the installation ID, software versions, locale, edition and feature usage events. No customer, order, credential or license data. The installation ID links them to the registered site.
 - **Deactivation feedback**: only if you send it.
@@ -111,6 +110,11 @@ Go to WooCommerce > Settings > Relais Colis, enter the activation key of your ca
 6. Relais Colis relay point search and map at WooCommerce checkout
 
 == Changelog ==
+
+= 3.1.3 =
+Free Mondial Relay API V2 labels now go through WcMultiShipping like every other free label: one circuit for all carriers and API versions, with the same three-label quota, Sandbox labels included.
+A label request already sent is resumed with the API version and mode it was first sent with.
+Simplified the external services section of this readme.
 
 = 3.1.2 =
 Onboarding keeps the shipping rates you already configured and only adds the 10€ test rate to pickup methods without a rate. No test rate is added when your France shipping zone also covers other countries.

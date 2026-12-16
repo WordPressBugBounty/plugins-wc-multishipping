@@ -135,19 +135,9 @@ class mondial_relay_parcel extends abstract_parcel {
 			return false;
 		}
 		$replace_sandbox = false;
+		$uses_dispatch_lock = wms_is_pro_package();
 		$initial_lock = 'wms_mr_v2_initial_dispatch_' . $order->get_id();
 		$replacement_lock = self::production_replacement_lock( $order );
-		if ( ! $is_return_order && class_exists( label_generation\mondial_relay_free_v2_adapter::class )
-			&& label_generation\mondial_relay_free_v2_adapter::settle_owed( $order->get_id() ) ) {
-			delete_option( $initial_lock );
-			delete_option( $replacement_lock );
-			$existing = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
-			if ( is_array( $existing ) && ! empty( $existing['_wms_outward_parcels']['_wms_production_replacement_pending'] ) ) {
-				unset( $existing['_wms_outward_parcels']['_wms_production_replacement_pending'] );
-				$order->update_meta_data( '_wms_mondial_relay_shipment_data', $existing );
-				$order->save();
-			}
-		}
 		if ( ! $is_return_order ) {
 			$existing = $order->get_meta( '_wms_mondial_relay_shipment_data', true );
 			$outward = $existing['_wms_outward_parcels'] ?? [];
@@ -156,8 +146,8 @@ class mondial_relay_parcel extends abstract_parcel {
 			$saved_environment = $outward['_wms_label_environment'] ?? '';
 			$configured_environment = get_option( 'wms_mondial_relay_v2_environment', '' );
 			$confirmed_production = $has_reservation && $saved_v2 && 'production' === $saved_environment;
-			if ( ! empty( $outward['_wms_production_replacement_pending'] )
-				|| ( ! $confirmed_production && get_option( $replacement_lock ) ) ) {
+			if ( $uses_dispatch_lock && ( ! empty( $outward['_wms_production_replacement_pending'] )
+				|| ( ! $confirmed_production && get_option( $replacement_lock ) ) ) ) {
 				self::enqueue_pending_label_request();
 				return false;
 			}
@@ -171,7 +161,7 @@ class mondial_relay_parcel extends abstract_parcel {
 				wms_enqueue_message( __( 'A Mondial Relay shipment is already registered for this order. Retrieve its existing label instead of creating another shipment.', 'wc-multishipping' ), 'error' );
 				return false;
 			}
-			if ( ! $replace_sandbox && get_option( $initial_lock ) ) {
+			if ( $uses_dispatch_lock && ! $replace_sandbox && get_option( $initial_lock ) ) {
 				self::enqueue_pending_label_request();
 				return false;
 			}
@@ -217,11 +207,11 @@ class mondial_relay_parcel extends abstract_parcel {
 		mondial_relay_api_helper::$label_failure_context['private_key'] = $signing_key;
 
 		$dispatch_lock = $replace_sandbox ? $replacement_lock : $initial_lock;
-		if ( $uses_v2 && ! add_option( $dispatch_lock, 'pending', '', false ) ) {
+		if ( $uses_v2 && $uses_dispatch_lock && ! add_option( $dispatch_lock, 'pending', '', false ) ) {
 			self::enqueue_pending_label_request();
 			return false;
 		}
-		if ( $replace_sandbox ) {
+		if ( $uses_dispatch_lock && $replace_sandbox ) {
 			$existing['_wms_outward_parcels']['_wms_production_replacement_pending'] = true;
 			$order->update_meta_data( '_wms_mondial_relay_shipment_data', $existing );
 			$order->save();
@@ -242,7 +232,7 @@ class mondial_relay_parcel extends abstract_parcel {
 			mondial_relay_api_helper::remember_verified_credentials( $mondial_relay_label_class->payload['Enseigne'] ?? '', $signing_key );
 		}
 		if ( '0' !== $error_code ) {
-			if ( $uses_v2 && in_array( $api_result->wms_trial_outcome ?? '', [ 'not_dispatched', 'provider_rejected' ], true ) ) {
+			if ( $uses_v2 && $uses_dispatch_lock && in_array( $api_result->wms_trial_outcome ?? '', [ 'not_dispatched', 'provider_rejected' ], true ) ) {
 				if ( $replace_sandbox ) {
 					unset( $existing['_wms_outward_parcels']['_wms_production_replacement_pending'] );
 					$order->update_meta_data( '_wms_mondial_relay_shipment_data', $existing );
@@ -265,8 +255,8 @@ class mondial_relay_parcel extends abstract_parcel {
 		}
 		if ( ! self::store_parcels_information( $order, $api_result, $is_return_order ) )
 			return false;
-		if ( ! $is_return_order && class_exists( label_generation\mondial_relay_free_v2_adapter::class ) ) {
-			label_generation\mondial_relay_free_v2_adapter::settle_owed( $order->get_id() );
+		if ( $uses_v2 && ! wms_is_pro_package() ) {
+			\WCMultiShipping\inc\admin\classes\free_label_generation\wms_free_label_proxy_client::complete_operation();
 		}
 		if ( ! empty( $api_result->wms_v2_review_required ) ) {
 			wms_enqueue_message( __( 'Mondial Relay API V2 returned a shipment reference but the label needs review (missing PDF, routing warning or error). Its reference was saved. Check the selected pickup and label in Mondial Relay Connect; do not recreate the shipment.', 'wc-multishipping' ), 'error' );

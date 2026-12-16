@@ -177,22 +177,18 @@ abstract class abstract_meta_box {
 	private function sends_no_new_data( $is_return ) {
 		return $this->has_recoverable_saved_label( $is_return )
 			|| '' !== $this->get_switched_v2_environment( $is_return )
-			|| $this->needs_v2_to_resume( $is_return )
-			|| ( $this->needs_v1_to_resume()
-				&& wms_free_label_proxy_client::has_dispatched_operation( static::SHIPPING_PROVIDER_ID, $this->order->get_id(), $is_return ) );
+			|| '' !== $this->get_pending_intent_mismatch( $is_return );
 	}
 
 	private function display_label_privacy_note( $is_return ) {
 		if ( ! in_array( static::SHIPPING_PROVIDER_ID, [ 'mondial_relay', 'chronopost', 'relais_colis' ], true ) ) {
 			return;
 		}
-		$is_direct = 'mondial_relay' === static::SHIPPING_PROVIDER_ID && \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
+		$is_v2_return = $is_return && 'mondial_relay' === static::SHIPPING_PROVIDER_ID && \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
 		?>
 		<p class="wms-label-actions__note">
-			<?php if ( $is_direct && $is_return ) : ?>
+			<?php if ( $is_v2_return ) : ?>
 				<?php esc_html_e( 'L’API Mondial Relay V2 ne gère pas encore les retours : aucune demande n’est envoyée.', 'wc-multishipping' ); ?>
-			<?php elseif ( $is_direct ) : ?>
-				<?php esc_html_e( 'Données envoyées directement à Mondial Relay avec vos accès API V2.', 'wc-multishipping' ); ?>
 			<?php else : ?>
 				<?php esc_html_e( 'Données transmises via WcMultiShipping au transporteur, sans conservation.', 'wc-multishipping' ); ?>
 			<?php endif; ?>
@@ -235,23 +231,19 @@ abstract class abstract_meta_box {
 		}
 
 		$is_replayable = wms_free_label_proxy_client::has_dispatched_operation( static::SHIPPING_PROVIDER_ID, $this->order->get_id(), $is_return );
-		$has_open_credit = $this->has_open_direct_credit( $is_return );
 		$switched_from = $this->get_switched_v2_environment( $is_return );
-		if ( $is_replayable || $has_open_credit || '' !== $switched_from || $this->has_recoverable_saved_label( $is_return ) ) {
+		$intent_mismatch = $this->get_pending_intent_mismatch( $is_return );
+		if ( $is_replayable || '' !== $switched_from || $this->has_recoverable_saved_label( $is_return ) ) {
 			?>
 			<div class="wms-pro-gate wms-pro-gate--metabox">
 				<?php if ( '' !== $switched_from ) : ?>
 					<p><?php echo esc_html( sprintf( __( 'L’envoi Mondial Relay API V2 de cette commande a été fait en mode %s. Rétablissez ce mode dans les réglages pour récupérer son étiquette.', 'wc-multishipping' ), 'sandbox' === $switched_from ? 'Sandbox' : 'Production' ) ); ?></p>
-				<?php elseif ( $this->needs_v2_to_resume( $is_return ) ) : ?>
-					<p><?php esc_html_e( 'Une étiquette Mondial Relay API V2 gratuite est en cours pour cette commande. Réactivez « Utiliser l’API V2 » dans les réglages, puis relancez la génération pour la finaliser.', 'wc-multishipping' ); ?></p>
-				<?php elseif ( $is_replayable && $this->needs_v1_to_resume() ) : ?>
-					<p><?php esc_html_e( 'Une demande d’étiquette envoyée via WcMultiShipping est encore en attente. Décochez « Utiliser l’API V2 » dans les réglages, relancez la génération pour récupérer son résultat, puis réactivez la V2.', 'wc-multishipping' ); ?></p>
+				<?php elseif ( '' !== $intent_mismatch ) : ?>
+					<p><?php echo esc_html( $intent_mismatch ); ?></p>
 				<?php elseif ( $is_replayable ) : ?>
 					<p><?php esc_html_e( 'Une génération précédente n’a pas abouti. Relancez-la : si l’envoi a déjà été créé, son résultat est récupéré sans second envoi.', 'wc-multishipping' ); ?></p>
-				<?php elseif ( $this->has_recoverable_saved_label( $is_return ) ) : ?>
-					<p><?php esc_html_e( 'L’envoi Mondial Relay de cette commande est déjà créé. Relancez la génération pour récupérer son étiquette : aucun nouvel envoi n’est créé et aucun crédit n’est utilisé.', 'wc-multishipping' ); ?></p>
 				<?php else : ?>
-					<p><?php esc_html_e( 'Une étiquette Mondial Relay API V2 est restée en cours pour cette commande. Vérifiez dans Mondial Relay Connect si l’envoi existe avant de relancer la génération.', 'wc-multishipping' ); ?></p>
+					<p><?php esc_html_e( 'L’envoi Mondial Relay de cette commande est déjà créé. Relancez la génération pour récupérer son étiquette : aucun nouvel envoi n’est créé et aucun crédit n’est utilisé.', 'wc-multishipping' ); ?></p>
 				<?php endif; ?>
 			</div>
 			<?php
@@ -303,14 +295,22 @@ abstract class abstract_meta_box {
 		return class_exists( $order_class ) ? max( 0, (int) $order_class::count_label_eligible_orders() ) : 0;
 	}
 
-	protected function needs_v2_to_resume( $is_return_order = false ) {
-		return $this->has_open_direct_credit( $is_return_order )
-			&& ! \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
-	}
-
-	protected function needs_v1_to_resume() {
-		return 'mondial_relay' === static::SHIPPING_PROVIDER_ID
-			&& \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::use_v2_for_labels();
+	protected function get_pending_intent_mismatch( $is_return_order = false ) {
+		if ( 'mondial_relay' !== static::SHIPPING_PROVIDER_ID ) {
+			return '';
+		}
+		$helper = \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_api_helper::class;
+		$order_id = $this->order->get_id();
+		$sent_api = wms_free_label_proxy_client::dispatched_dimension( 'mondial_relay', $order_id, $is_return_order, 'api_version', 'v1' );
+		if ( '' === $sent_api ) {
+			return '';
+		}
+		if ( $sent_api !== ( $helper::use_v2_for_labels() ? 'v2' : 'v1' ) ) {
+			return $helper::pending_intent_refusal( $sent_api, '' )->error_message;
+		}
+		$sent_environment = wms_free_label_proxy_client::dispatched_dimension( 'mondial_relay', $order_id, $is_return_order, 'carrier_environment' );
+		$configured = 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production';
+		return 'v2' === $sent_api && $sent_environment !== $configured ? $helper::pending_intent_refusal( 'v2', $sent_environment )->error_message : '';
 	}
 
 	protected function has_recoverable_saved_label( $is_return_order = false ) {
@@ -325,13 +325,7 @@ abstract class abstract_meta_box {
 		$parcel = \WCMultiShipping\inc\admin\classes\mondial_relay\mondial_relay_parcel::class;
 		$saved = $parcel::get_switched_v2_environment( $this->order );
 
-		return 'production' === $saved && ( $this->has_open_direct_credit( $is_return_order ) || $parcel::is_missing_v2_pdf( $this->order ) ) ? $saved : '';
-	}
-
-	protected function has_open_direct_credit( $is_return_order = false ) {
-		return ! $is_return_order && 'mondial_relay' === static::SHIPPING_PROVIDER_ID
-			&& class_exists( \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::class )
-			&& \WCMultiShipping\inc\admin\classes\mondial_relay\label_generation\mondial_relay_free_v2_adapter::has_open_credit( $this->order->get_id() );
+		return 'production' === $saved && $parcel::is_missing_v2_pdf( $this->order ) ? $saved : '';
 	}
 
 	private function can_generate_label( $is_return_order = false ) {
@@ -349,8 +343,7 @@ abstract class abstract_meta_box {
 
 		return ( new wms_free_label_proxy_client() )->get_remaining() > 0
 			|| wms_free_label_proxy_client::has_dispatched_operation( static::SHIPPING_PROVIDER_ID, $this->order->get_id(), $is_return_order )
-			|| $this->has_recoverable_saved_label( $is_return_order )
-			|| $this->has_open_direct_credit( $is_return_order );
+			|| $this->has_recoverable_saved_label( $is_return_order );
 	}
 
 	protected function display_hidden_inputs() {

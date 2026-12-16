@@ -280,10 +280,19 @@ class mondial_relay_api_helper {
 			? ( 'sandbox' === get_option( 'wms_mondial_relay_v2_environment', 'production' ) ? 'sandbox' : 'production' )
 			: self::v1_environment_for_enseigne( is_array( $params ) && isset( $params['Enseigne'] ) ? $params['Enseigne'] : get_option( 'wms_mondial_relay_customer_code', '' ) );
 		self::$last_dispatch_unverified = false;
-		if ( ! $is_v2 && ! wms_is_pro_package() ) {
+		if ( ! wms_is_pro_package() ) {
+			$api_version = $is_v2 ? 'v2' : 'v1';
+			$pinned_api = wms_free_label_proxy_client::pin_operation_dimension( 'api_version', $api_version, 'v1' );
+			if ( $pinned_api !== $api_version ) {
+				return self::pending_intent_refusal( $pinned_api, '' );
+			}
 			$pinned = wms_free_label_proxy_client::pin_operation_dimension( 'carrier_environment', $environment, 'unrecorded' );
+			if ( $is_v2 && $pinned !== $environment ) {
+				return self::pending_intent_refusal( 'v2', $pinned );
+			}
 			self::$last_dispatch_unverified = 'unrecorded' === $pinned;
 			$environment = self::$last_dispatch_unverified ? $environment : $pinned;
+			$context['environment'] = $environment;
 		}
 		$result = $generator->register_parcels( $params, $context );
 		if ( $is_v2 && is_object( $result ) && in_array( $result->wms_v2_environment ?? '', [ 'sandbox', 'production' ], true ) ) {
@@ -293,13 +302,27 @@ class mondial_relay_api_helper {
 		return $result;
 	}
 
+	public static function pending_intent_refusal( $api_version, $environment ) {
+		if ( 'v1' === $api_version ) {
+			$message = __( 'Une demande d’étiquette envoyée avec l’API V1 est en attente pour cette commande. Décochez « Utiliser l’API V2 », relancez la génération pour récupérer son résultat, puis réactivez la V2. Aucun envoi n’a été créé.', 'wc-multishipping' );
+		} elseif ( '' === $environment ) {
+			$message = __( 'Une demande d’étiquette envoyée avec l’API V2 est en attente pour cette commande. Cochez « Utiliser l’API V2 », relancez la génération pour récupérer son résultat, puis revenez à l’API V1 si besoin. Aucun envoi n’a été créé.', 'wc-multishipping' );
+		} else {
+			$message = sprintf( __( 'Une demande d’étiquette envoyée en mode %s est en attente pour cette commande. Rétablissez ce mode dans les réglages API V2 et relancez la génération pour récupérer son résultat. Aucun envoi n’a été créé.', 'wc-multishipping' ), 'sandbox' === $environment ? 'Sandbox' : 'Production' );
+		}
+		return (object) [ 'STAT' => 'WMS_TRIAL', 'error_message' => $message, 'wms_trial_outcome' => 'not_dispatched' ];
+	}
+
 	public function get_labels_from_api( $label_URL, $expedition_number = '', $api_version = 'v1' ) {
-		if ( 'v2' === $api_version ) {
-			return label_generation\mondial_relay_v2_adapter::download_label( $label_URL );
+		if ( ! wms_is_pro_package() ) {
+			$pdf = ( new wms_free_label_proxy_client() )->get_label_pdf( 'mondial_relay', $expedition_number );
+			if ( false !== $pdf || 'v2' !== $api_version ) {
+				return $pdf;
+			}
 		}
 
-		if ( ! wms_is_pro_package() ) {
-			return ( new wms_free_label_proxy_client() )->get_label_pdf( 'mondial_relay', $expedition_number );
+		if ( 'v2' === $api_version ) {
+			return label_generation\mondial_relay_v2_adapter::download_label( $label_URL );
 		}
 
 		$formatted_label_url = $label_URL;
